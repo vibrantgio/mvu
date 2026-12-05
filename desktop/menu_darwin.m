@@ -384,7 +384,11 @@ void vgio_menu_test_build(const char *menu) {
 		vgio_menu_test_target = [VGioMenuTarget new];
 		vgio_menu_test_bar = [[NSMenu alloc] initWithTitle:@""];
 		vgio_menu_test_menu = [[NSMenu alloc] initWithTitle:title];
-		[vgio_menu_test_menu setDelegate:vgio_menu_test_target];
+		// The application's own menu is Gio's, and it has no delegate, so
+		// the platform's own rules decide which of its items take a key.
+		if ([title length] > 0) {
+			[vgio_menu_test_menu setDelegate:vgio_menu_test_target];
+		}
 		NSMenuItem *top = [[NSMenuItem alloc] initWithTitle:title action:NULL keyEquivalent:@""];
 		[top setSubmenu:vgio_menu_test_menu];
 		[vgio_menu_test_bar addItem:top];

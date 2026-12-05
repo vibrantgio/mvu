@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"gioui.org/app"
+	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 
@@ -28,6 +29,10 @@ type Window struct {
 	// called. It is an atomic pointer because Render's goroutine reads it on
 	// every frame while the caller of RememberFrame writes it once.
 	frame atomic.Pointer[frameMemory]
+
+	// endOnClose makes the platform's close of the window end its run. A
+	// [OneWindow] sets it before the run starts, and Render reads it.
+	endOnClose bool
 }
 
 // viewEventBuffer is the capacity of the per-window view-event channel. View
@@ -131,6 +136,15 @@ func (w *Window) notifyFirstFrame() {
 	for _, f := range registered {
 		f()
 	}
+}
+
+// Raise brings the window to the front of the application's windows, and
+// makes the application active. It never blocks: Gio waits for the
+// platform's UI thread to perform the raise, so Raise asks for it from a
+// goroutine of its own. A menu item's Do may therefore call it on that
+// thread.
+func (w *Window) Raise() {
+	go w.window.Perform(system.ActionRaise)
 }
 
 func (w *Window) Messages() rx.Observable[Message] {
@@ -275,6 +289,9 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 				// platform's concrete type. It is the one event class
 				// forwarded beyond the two above; all other events are
 				// dropped.
+				if w.endOnClose {
+					platformEndOnClose(e)
+				}
 				w.forwardViewEvent(e)
 			}
 			again()

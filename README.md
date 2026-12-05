@@ -294,6 +294,13 @@ func Loop[Model any](messages rx.Observable[Message],
 - `Window() *app.Window` returns the underlying Gio window.
 - `Messages() rx.Observable[Message]` exposes messages emitted by `MessageOp` during frames.
 - `Render(layers ...rx.Observable[layout.Widget]) rx.Subscription` drives the Gio event loop until the window is destroyed.
+- `Raise()` brings the window to the front of the application's windows. It never blocks, so a menu item may call it on the platform's UI thread.
+
+### `OneWindow`
+
+- `NewOneWindow(run func(*Window) error, options ...app.Option) *OneWindow` keeps at most one window of a kind open, as an application keeps one Settings window.
+- `Show()` opens the window when none is open, and brings the open window to the front otherwise. The user's close of the window ends its run, and the next `Show` opens a new window.
+- `Window() *Window` returns the open window, or nil.
 
 ### `MessageOp`
 

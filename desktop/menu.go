@@ -20,6 +20,24 @@ import (
 // about which menu it belongs to belongs to the application's.
 const ApplicationMenu = ""
 
+// SettingsTitle is the title of the application menu's Settings item, as
+// the menu files of Notes and Reminders hold it, with the ellipsis
+// character U+2026.
+const SettingsTitle = "Settings…"
+
+// SettingsItem returns the application menu's Settings item: [SettingsTitle]
+// with Cmd-comma, the key equivalent of the platform's Settings item.
+// Choosing it, or pressing Cmd-comma, runs open. open opens the
+// application's one Settings window, or brings it to the front when it is
+// open, as [mvu.OneWindow.Show] does. open runs on the platform's UI thread
+// and must not block.
+//
+// The application menu takes the item's key equivalent while the item is
+// enabled, by the platform's own rules, so Cmd-comma never reaches a window.
+func SettingsItem(open func()) MenuItem {
+	return MenuItem{Menu: ApplicationMenu, Title: SettingsTitle, Key: ",", Do: open}
+}
+
 // UpArrow and DownArrow are the [MenuItem.Key] values of the up and down
 // arrow keys: this platform's NSUpArrowFunctionKey and
 // NSDownArrowFunctionKey characters.

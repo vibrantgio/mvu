@@ -102,6 +102,13 @@
 // nothing to read or to apply, and a position written on macOS is loaded and
 // ignored.
 //
+// # An application keeps one window of a kind
+//
+// [OneWindow] opens a window of its own beside the main window, as an
+// application opens its one Settings window. [OneWindow.Show] opens it when
+// none is open and brings it to the front otherwise. The user's close of the
+// window ends its run, and the next Show opens a new window.
+//
 // # Threading
 //
 // [Window.Render] reads window events and calls Frame on one goroutine, because

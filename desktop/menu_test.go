@@ -72,6 +72,28 @@ func TestChoosingAnItemWithDoRunsDo(t *testing.T) {
 	}
 }
 
+// The Settings item is the platform's: "Settings…" with Cmd-comma, in the
+// application's own menu. Choosing it runs the function it was given and
+// posts no message.
+func TestTheSettingsItemIsThePlatforms(t *testing.T) {
+	opened := 0
+	it := SettingsItem(func() { opened++ })
+	if it.Menu != ApplicationMenu || it.Title != "Settings\u2026" || it.Key != "," || it.Option || it.Control {
+		t.Fatalf("the Settings item is %q %q key %q, want the application menu's \"Settings…\" with Cmd-comma", it.Menu, it.Title, it.Key)
+	}
+	m := NewMenuBar(testWindow(t), it)
+	chooseMenuTag(m.tags[0])
+	chooseMenuTag(m.tags[0])
+	if opened != 2 {
+		t.Fatalf("two choices ran open %d times, want 2", opened)
+	}
+	select {
+	case got := <-m.msgs:
+		t.Fatalf("choosing the Settings item posted %T, want nothing", got)
+	default:
+	}
+}
+
 // The stream is the application's half of the seam, so it is exercised the
 // way an application uses it rather than by reading the channel behind it.
 func TestMessagesDeliverTheChoiceToASubscriber(t *testing.T) {

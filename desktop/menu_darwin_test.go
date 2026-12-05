@@ -324,3 +324,23 @@ func TestASubmenuItemIsDisabledAsTheApplicationSetsIt(t *testing.T) {
 		t.Error("after Set disables the submenu item, its Up takes the key")
 	}
 }
+
+// The application menu's Settings item takes Cmd-comma, by the platform's
+// own rules: the application's menu is Gio's, with no delegate of this
+// package.
+// The key press has no application to send the item's action to, so the
+// choice is made through the item's tag, as the menu target makes it.
+func TestTheSettingsItemTakesCmdComma(t *testing.T) {
+	opened := 0
+	m := NewMenuBar(testWindow(t), SettingsItem(func() { opened++ }))
+	if !nativeTakesKey(ApplicationMenu, ",", false) {
+		t.Fatal("the application menu does not take Cmd-comma")
+	}
+	if got := nativeShownKey(SettingsTitle); got != "," {
+		t.Fatalf("the Settings item shows the key %q, want \",\"", got)
+	}
+	chooseMenuTag(m.tags[0])
+	if opened != 1 {
+		t.Fatalf("choosing the Settings item ran open %d times, want 1", opened)
+	}
+}
