@@ -24,7 +24,7 @@ const oneWindowChildEnv = "VGIO_MVU_ONE_WINDOW_CHILD"
 const (
 	oneWindowChildPassed   = 0
 	oneWindowChildFailed   = 1
-	oneWindowChildNoWindow = 2 // no window drew: no window server
+	oneWindowChildNoWindow = 3 // no window drew in time; a Go panic exits 2
 )
 
 // How long the child waits for each step. A first frame needs a cold
@@ -156,8 +156,8 @@ func TestOneWindowOnRealWindows(t *testing.T) {
 	if !errors.As(err, &exit) {
 		t.Fatalf("running the child failed: %v", err)
 	}
-	if exit.ExitCode() == oneWindowChildNoWindow {
-		t.Skip("no window drew: nothing here can be verified without a window server")
+	if displayAsleep(out) {
+		t.Skip("the display sleeps, so Gio opens no window: nothing here can be verified")
 	}
 	t.Fatalf("the child exited %d, want %d", exit.ExitCode(), oneWindowChildPassed)
 }

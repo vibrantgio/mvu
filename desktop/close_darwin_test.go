@@ -32,7 +32,7 @@ const closeChildEnv = "VGIO_DESKTOP_CLOSE_CHILD"
 // What the child's exit statuses mean to the parent.
 const (
 	closeChildEnded    = 0 // the run ended with the destroy event
-	closeChildNoWindow = 2 // no window ever drew: no window server to open one
+	closeChildNoWindow = 4 // no window drew in time; a Go panic exits 2
 	closeChildStuck    = 3 // the window closed and the run stayed in its loop
 )
 
@@ -140,8 +140,8 @@ func TestTheCloseEndsTheRun(t *testing.T) {
 	if !errors.As(err, &exit) {
 		t.Fatalf("running the child failed: %v", err)
 	}
-	if exit.ExitCode() == closeChildNoWindow {
-		t.Skip("no window drew: nothing here can be verified without a window server")
+	if displayAsleep(out) {
+		t.Skip("the display sleeps, so Gio opens no window: nothing here can be verified")
 	}
 	t.Fatalf("the child exited %d, want %d — desktop.Close did not end the run",
 		exit.ExitCode(), closeChildEnded)

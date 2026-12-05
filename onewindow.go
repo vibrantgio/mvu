@@ -77,4 +77,3 @@ func (o *OneWindow) Window() *Window {
 	defer o.mu.Unlock()
 	return o.open
 }
-

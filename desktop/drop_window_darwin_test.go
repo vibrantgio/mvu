@@ -56,7 +56,7 @@ const dropChildEnv = "VGIO_DESKTOP_DROP_CHILD"
 // What the drop child's exit statuses mean to the parent.
 const (
 	dropChildPassed   = 0 // every case landed
-	dropChildNoWindow = 2 // no window ever drew: no window server to open one
+	dropChildNoWindow = 4 // no window drew in time; a Go panic exits 2
 	dropChildFailed   = 3 // a case failed; the child says which
 )
 
@@ -320,8 +320,8 @@ func TestAPromiseDragIsAcceptedOnAWindow(t *testing.T) {
 	if !errors.As(err, &exit) {
 		t.Fatalf("running the child failed: %v", err)
 	}
-	if exit.ExitCode() == dropChildNoWindow {
-		t.Skip("no window drew: nothing here can be verified without a window server")
+	if displayAsleep(out) {
+		t.Skip("the display sleeps, so Gio opens no window: nothing here can be verified")
 	}
 	t.Fatalf("the child exited %d, want %d", exit.ExitCode(), dropChildPassed)
 }
