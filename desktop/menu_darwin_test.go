@@ -121,6 +121,74 @@ func TestADisabledItemGivesItsKeyToTheWindow(t *testing.T) {
 	})
 }
 
+// optionKey is one press of a key equivalent with Command and Option on a
+// menu's bar, and whether the bar takes it.
+type optionKey struct {
+	chars        string
+	shift, takes bool
+}
+
+// Safari's View menu file holds "Make Text Bigger" with Option-Cmd-+,
+// "Make Text Smaller" with Option-Cmd-- and "Actual Size" with Cmd-0. An
+// item with Option takes its key only with Option. The item with "+" takes
+// Option-Cmd-= and Option-Shift-Cmd-=, as a US keyboard types "+" with
+// Shift and without it. A disabled item gives both to the window, and Set
+// keeps the item's Option.
+func TestAnItemWithOptionTakesItsKeyOnlyWithOption(t *testing.T) {
+	m := NewMenuBar(testWindow(t),
+		MenuItem{Menu: "View", Title: "Make Text Bigger", Key: "+", Option: true, Msg: menuNew{}},
+		MenuItem{Menu: "View", Title: "Make Text Smaller", Key: "-", Option: true, Msg: menuSettings{}},
+		MenuItem{Menu: "View", Title: "Actual Size", Key: "0", Msg: menuToggle{}},
+	)
+	withOption := func(keys []optionKey) {
+		t.Helper()
+		for _, k := range keys {
+			if got := nativeTakesOptionKey("View", k.chars, k.shift); got != k.takes {
+				t.Errorf("Option-Cmd %q shift=%v: the bar takes the key %v, want %v", k.chars, k.shift, got, k.takes)
+			}
+		}
+	}
+	withoutOption := func(keys []optionKey) {
+		t.Helper()
+		for _, k := range keys {
+			if got := nativeTakesKey("View", k.chars, k.shift); got != k.takes {
+				t.Errorf("Cmd %q shift=%v: the bar takes the key %v, want %v", k.chars, k.shift, got, k.takes)
+			}
+		}
+	}
+	withOption([]optionKey{
+		{"=", false, true},
+		{"+", true, true},
+		{"-", false, true},
+		{"_", true, false},
+		{"0", false, false},
+	})
+	withoutOption([]optionKey{
+		{"=", false, false},
+		{"+", true, false},
+		{"-", false, false},
+		{"0", false, true},
+	})
+	m.Set(0, "Make Text Bigger", true)
+	withOption([]optionKey{
+		{"=", false, false},
+		{"+", true, false},
+		{"-", false, true},
+	})
+	m.Set(0, "Make Text Bigger", false)
+	withOption([]optionKey{
+		{"=", false, true},
+		{"+", true, true},
+	})
+	withoutOption([]optionKey{
+		{"=", false, false},
+		{"+", true, false},
+	})
+	if got, want := strings.Join(nativeShown("View"), "|"), "Make Text Bigger|Make Text Smaller|Actual Size"; got != want {
+		t.Errorf("the View menu shows %q, want %q", got, want)
+	}
+}
+
 // The board's Card menu, as the Notes and Reminders menu files measure it:
 // "Move Item" with Up on Ctrl-Cmd-Up and Down on Ctrl-Cmd-Down, and "Move to
 // Column" with no key, filled while the application runs.

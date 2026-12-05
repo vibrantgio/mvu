@@ -16,6 +16,7 @@ enum {
 	VGIO_MENU_DISABLED = 1, // a person cannot choose the item
 	VGIO_MENU_CONTROL = 2,  // the key equivalent adds Control to Command
 	VGIO_MENU_SUBMENU = 4,  // the item opens a submenu of the items that name it as parent
+	VGIO_MENU_OPTION = 8,   // the key equivalent adds Option to Command
 };
 
 // vgio_menu_declare appends one item to the declaration: menu is the title of
@@ -54,11 +55,11 @@ extern char *vgio_menu_lookup(int tag, int *disabled);
 extern void vgio_menu_test_build(const char *menu);
 
 // vgio_menu_test_press presses one key equivalent on the kept bar: the
-// characters chars with Command, and with Shift and Control when asked. An
-// arrow key carries its key code and the function and numeric pad flags,
-// as a keyboard sends it. It gives 1 when the bar takes the key, and 0
-// when the key goes on to the window. No action runs.
-extern int vgio_menu_test_press(const char *chars, int shift, int control);
+// characters chars with Command, and with Shift, Control and Option when
+// asked. An arrow key carries its key code and the function and numeric
+// pad flags, as a keyboard sends it. It gives 1 when the bar takes the
+// key, and 0 when the key goes on to the window. No action runs.
+extern int vgio_menu_test_press(const char *chars, int shift, int control, int option);
 
 // vgio_menu_test_shown updates and validates the submenu titled submenu of
 // the kept bar, or the kept bar's one menu when submenu is its title, as

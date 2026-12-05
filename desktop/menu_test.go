@@ -46,6 +46,32 @@ func TestChoosingAnItemPostsItsMessage(t *testing.T) {
 	}
 }
 
+// An item with Do runs Do when it is chosen and posts no message. Do runs
+// with no lock held, so it can call Set on its own bar.
+func TestChoosingAnItemWithDoRunsDo(t *testing.T) {
+	var m *MenuBar
+	runs := 0
+	m = NewMenuBar(testWindow(t),
+		MenuItem{Menu: "View", Title: "Make Text Bigger", Key: "+", Option: true, Do: func() {
+			runs++
+			m.Set(0, "Make Text Bigger", true)
+		}},
+		MenuItem{Menu: "View", Title: "Toggle", Msg: menuToggle{}},
+	)
+	chooseMenuTag(m.tags[0])
+	if runs != 1 {
+		t.Fatalf("choosing the item ran Do %d times, want 1", runs)
+	}
+	if !m.Item(0).Disabled {
+		t.Error("Do's call to Set did not disable the item")
+	}
+	select {
+	case got := <-m.msgs:
+		t.Fatalf("choosing an item with Do posted %T, want nothing", got)
+	default:
+	}
+}
+
 // The stream is the application's half of the seam, so it is exercised the
 // way an application uses it rather than by reading the channel behind it.
 func TestMessagesDeliverTheChoiceToASubscriber(t *testing.T) {
@@ -153,6 +179,10 @@ func TestAMalformedDeclarationPanics(t *testing.T) {
 		{"submenu in a submenu", MenuItem{Title: "Move", Submenu: true, Items: []MenuItem{{Title: "To", Submenu: true}}}},
 		{"menu in a submenu", MenuItem{Title: "Move", Submenu: true, Items: []MenuItem{{Menu: "Card", Title: "Up", Msg: menuNew{}}}}},
 		{"untitled item in a submenu", MenuItem{Title: "Move", Submenu: true, Items: []MenuItem{{Msg: menuNew{}}}}},
+		{"submenu with Option", MenuItem{Title: "Move", Submenu: true, Option: true}},
+		{"submenu with Do", MenuItem{Title: "Move", Submenu: true, Do: func() {}}},
+		{"Do with a message", MenuItem{Title: "Bigger", Msg: menuNew{}, Do: func() {}}},
+		{"Do in a submenu", MenuItem{Title: "Move", Submenu: true, Items: []MenuItem{{Title: "Up", Do: func() {}}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {

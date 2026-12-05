@@ -74,7 +74,8 @@ func (m *MenuBar) showItems(parent int, items []MenuItem, tags []int) {
 	C.vgio_menu_replace(C.int(parent))
 }
 
-// itemFlags is the native flags of it: disabled, Control and submenu.
+// itemFlags is the native flags of it: disabled, Control, Option and
+// submenu.
 func itemFlags(it MenuItem) C.int {
 	var f C.int
 	if it.Disabled {
@@ -82,6 +83,9 @@ func itemFlags(it MenuItem) C.int {
 	}
 	if it.Control {
 		f |= C.VGIO_MENU_CONTROL
+	}
+	if it.Option {
+		f |= C.VGIO_MENU_OPTION
 	}
 	if it.Submenu {
 		f |= C.VGIO_MENU_SUBMENU
@@ -120,6 +124,12 @@ func nativeTakesKey(menu, chars string, shift bool) bool {
 	return nativePress(chars, shift, false)
 }
 
+// nativeTakesOptionKey is [nativeTakesKey] with Option added to Command.
+func nativeTakesOptionKey(menu, chars string, shift bool) bool {
+	nativeBuild(menu)
+	return nativePressWith(chars, shift, false, true)
+}
+
 // nativeBuild builds a menu bar with one menu titled menu, which holds the
 // declared items of that menu. The bar stays until the next nativeBuild,
 // so a test presses keys on it after the declaration changes.
@@ -133,9 +143,14 @@ func nativeBuild(menu string) {
 // equivalent chars, with Command, and with Shift and Control when asked.
 // An arrow key is pressed as a keyboard sends it.
 func nativePress(chars string, shift, control bool) bool {
+	return nativePressWith(chars, shift, control, false)
+}
+
+// nativePressWith is [nativePress] with Option added when option is true.
+func nativePressWith(chars string, shift, control, option bool) bool {
 	c := C.CString(chars)
 	defer C.free(unsafe.Pointer(c))
-	return C.vgio_menu_test_press(c, cbool(shift), cbool(control)) != 0
+	return C.vgio_menu_test_press(c, cbool(shift), cbool(control), cbool(option)) != 0
 }
 
 // nativeShown is what the submenu titled submenu of the bar of the last

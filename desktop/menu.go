@@ -55,6 +55,12 @@ type MenuItem struct {
 	// uppercase letter adds Shift, so "Z" is Shift-Cmd-Z. The empty string
 	// asks for no chord at all.
 	//
+	// The menu shows "+" as written, and the item takes "+" with Shift or
+	// without it: on a US keyboard Cmd-= gives Cmd-+, as Shift-Cmd-= does.
+	// AppKit by itself takes only the shifted key for "+", so this package
+	// gives the item the key "=" while the platform searches the menu for
+	// an unshifted "=".
+	//
 	// An enabled item answers its key equivalent before the key reaches the
 	// window, so an item and an in-window accelerator on the same chord do
 	// not both fire: the menu wins and the window never sees the key.
@@ -72,6 +78,10 @@ type MenuItem struct {
 	// [UpArrow] is Ctrl-Cmd-Up.
 	Control bool
 
+	// Option adds Option to the key equivalent, so "-" is Option-Cmd-minus
+	// and "+" is Option-Cmd-+.
+	Option bool
+
 	// Disabled shows the item greyed out, and a person cannot choose it.
 	// [MenuBar.Set] changes it, so an item can follow the application's
 	// model, as Undo is disabled when there is nothing to undo. A disabled
@@ -83,6 +93,13 @@ type MenuItem struct {
 	// posted on every choice, so it is a value the application's update
 	// function reads as its purpose — [MenuBar] never mutates it.
 	Msg mvu.Message
+
+	// Do, when it is set, runs when the item is chosen, and Msg is nil: the
+	// choice posts no message. It lets a library ship an item that does its
+	// own work, with no case in the application's update function. Do runs
+	// on the platform's UI thread with no lock held, so it may call
+	// [MenuBar.Set]. It must not block. An item of a submenu has no Do.
+	Do func()
 
 	// Submenu makes the item open a submenu that holds Items, in order. A
 	// submenu item has no Key and no Msg, and choosing it posts nothing.
@@ -129,6 +146,7 @@ type MenuBar struct {
 type menuAction struct {
 	bar *MenuBar
 	msg mvu.Message
+	do  func()
 }
 
 // menuActions maps each declared item's tag to what choosing it does. It must
@@ -170,7 +188,7 @@ func NewMenuBar(w *mvu.Window, items ...MenuItem) *MenuBar {
 
 	menuMu.Lock()
 	for i, it := range m.items {
-		m.tags[i] = m.newTag(it.Msg)
+		m.tags[i] = m.newTag(it)
 		if it.Submenu {
 			m.subTags[i] = m.newTags(it.Items)
 		}
@@ -196,18 +214,21 @@ func checkItem(it MenuItem, inSubmenu bool) {
 	if !it.Submenu && len(it.Items) > 0 {
 		panic("desktop: MenuItem " + it.Title + " holds Items but is no Submenu")
 	}
-	if it.Submenu && (it.Key != "" || it.Control || it.Msg != nil) {
-		panic("desktop: submenu item " + it.Title + " has no Key and no Msg")
+	if it.Submenu && (it.Key != "" || it.Control || it.Option || it.Msg != nil || it.Do != nil) {
+		panic("desktop: submenu item " + it.Title + " has no Key, no Msg and no Do")
+	}
+	if it.Do != nil && (inSubmenu || it.Msg != nil) {
+		panic("desktop: MenuItem " + it.Title + " with Do has no Msg and is in no submenu")
 	}
 	for _, sub := range it.Items {
 		checkItem(sub, true)
 	}
 }
 
-// newTag gives a new tag to an item of m that posts msg. menuMu is held.
-func (m *MenuBar) newTag(msg mvu.Message) int {
+// newTag gives a new tag to item it of m. menuMu is held.
+func (m *MenuBar) newTag(it MenuItem) int {
 	menuNextTag++
-	menuActions[menuNextTag] = menuAction{bar: m, msg: msg}
+	menuActions[menuNextTag] = menuAction{bar: m, msg: it.Msg, do: it.Do}
 	return menuNextTag
 }
 
@@ -215,7 +236,7 @@ func (m *MenuBar) newTag(msg mvu.Message) int {
 func (m *MenuBar) newTags(items []MenuItem) []int {
 	tags := make([]int, len(items))
 	for j, it := range items {
-		tags[j] = m.newTag(it.Msg)
+		tags[j] = m.newTag(it)
 	}
 	return tags
 }
@@ -257,6 +278,17 @@ func (m *MenuBar) Set(i int, title string, disabled bool) {
 	}
 	it.Title, it.Disabled = title, disabled
 	m.show(m.tags[i], title, disabled)
+}
+
+// Item returns item i of the bar, in declaration order, as the bar holds it
+// now: its title and disabled state follow [MenuBar.Set], and a submenu
+// item's Items follow [MenuBar.SetItems].
+func (m *MenuBar) Item(i int) MenuItem {
+	menuMu.Lock()
+	defer menuMu.Unlock()
+	it := m.items[i]
+	it.Items = append([]MenuItem(nil), it.Items...)
+	return it
 }
 
 // SetItems gives submenu item i of the bar, in declaration order, the
@@ -311,7 +343,7 @@ func sameShape(a, b []MenuItem) bool {
 		return false
 	}
 	for j := range a {
-		if a[j].Key != b[j].Key || a[j].Control != b[j].Control {
+		if a[j].Key != b[j].Key || a[j].Control != b[j].Control || a[j].Option != b[j].Option {
 			return false
 		}
 	}
@@ -337,12 +369,17 @@ func (m *MenuBar) post(msg mvu.Message) {
 
 // chooseMenuTag routes one native menu callback to the bar that declared the
 // item. An unknown tag — an item from a build that no longer exists — resolves
-// nowhere, silently. The lock is held across the delivery; post never blocks,
-// so the UI thread is never held up.
+// nowhere, silently. The lock is held across a message's delivery; post never
+// blocks, so the UI thread is never held up. An item's Do runs after the lock
+// is released, so Do may call [MenuBar.Set].
 func chooseMenuTag(tag int) {
 	menuMu.Lock()
-	defer menuMu.Unlock()
-	if a, ok := menuActions[tag]; ok && a.msg != nil {
+	a, ok := menuActions[tag]
+	if ok && a.do == nil && a.msg != nil {
 		a.bar.post(a.msg)
+	}
+	menuMu.Unlock()
+	if ok && a.do != nil {
+		a.do()
 	}
 }

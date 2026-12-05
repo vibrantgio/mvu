@@ -37,6 +37,7 @@ extern void vgioMenuChosen(int tag);
 @property(nonatomic, assign) int parentTag;
 @property(nonatomic, assign) BOOL disabled;
 @property(nonatomic, assign) BOOL control;
+@property(nonatomic, assign) BOOL option;
 @property(nonatomic, assign) BOOL submenu;
 @end
 
@@ -49,9 +50,10 @@ static VGioMenuDecl *vgio_menu_decl_for(int tag);
 // Gives each declared item of menu its key equivalent, and does the same
 // in each submenu of menu. When forKey is YES, a disabled item gets no key
 // equivalent, and neither does an item when off is YES. Each item of a
-// disabled submenu item gets off. A submenu whose declared items changed
-// gets the new items first. Main thread only.
-static void vgio_menu_sync_keys(NSMenu *menu, BOOL forKey, BOOL off);
+// disabled submenu item gets off. When forKey is YES and unshifted is "=",
+// an item declared with "+" gets "=". A submenu whose declared items
+// changed gets the new items first. Main thread only.
+static void vgio_menu_sync_keys(NSMenu *menu, BOOL forKey, BOOL off, NSString *unshifted);
 
 // Reports whether a declared submenu item that holds menu, or a menu over
 // it, is disabled. Main thread only.
@@ -77,6 +79,14 @@ static BOOL vgio_menu_off(NSMenu *menu);
 // that AppKit asks the delegate of the menu before the delegate of each
 // submenu in it. Each menu still syncs its submenus itself, so the route
 // does not depend on that order.
+//
+// AppKit takes an item's key "+" only from an event whose characters
+// ignoring modifiers are "+": Shift-Cmd-= on a US keyboard, never Cmd-=.
+// A headless probe measured this on macOS 26.5.2, with and without Option.
+// So for an event whose characters ignoring modifiers are "=",
+// menuHasKeyEquivalent: gives each item declared with "+" the key "="
+// before the search. menuNeedsUpdate: gives it "+" again before the menu
+// shows.
 //
 // A submenu item names the target and vgioSubmenu:, which does nothing.
 // AppKit enables an item whose action is its own submenuAction: and asks
@@ -109,11 +119,11 @@ static BOOL vgio_menu_off(NSMenu *menu);
                     forEvent:(NSEvent *)event
                       target:(id _Nullable *)target
                       action:(SEL _Nullable *)action {
-	vgio_menu_sync_keys(menu, YES, vgio_menu_off(menu));
+	vgio_menu_sync_keys(menu, YES, vgio_menu_off(menu), [event charactersIgnoringModifiers]);
 	return NO;
 }
 - (void)menuNeedsUpdate:(NSMenu *)menu {
-	vgio_menu_sync_keys(menu, NO, NO);
+	vgio_menu_sync_keys(menu, NO, NO, nil);
 }
 @end
 
@@ -161,6 +171,7 @@ static VGioMenuDecl *vgio_menu_new_decl(const char *menu, const char *title, con
 	d.parentTag = parent;
 	d.disabled = (flags & VGIO_MENU_DISABLED) != 0;
 	d.control = (flags & VGIO_MENU_CONTROL) != 0;
+	d.option = (flags & VGIO_MENU_OPTION) != 0;
 	d.submenu = (flags & VGIO_MENU_SUBMENU) != 0;
 	return d;
 }
@@ -260,6 +271,7 @@ void vgio_menu_set(int tag, const char *title, int disabled) {
 				d.parentTag = old.parentTag;
 				d.disabled = disabled != 0;
 				d.control = old.control;
+				d.option = old.option;
 				d.submenu = old.submenu;
 				decls[i] = d;
 				return;
@@ -302,7 +314,7 @@ static BOOL vgio_menu_off(NSMenu *menu) {
 	return NO;
 }
 
-static void vgio_menu_sync_keys(NSMenu *menu, BOOL forKey, BOOL off) {
+static void vgio_menu_sync_keys(NSMenu *menu, BOOL forKey, BOOL off, NSString *unshifted) {
 	for (NSMenuItem *item in [[menu itemArray] copy]) {
 		VGioMenuDecl *d = vgio_menu_decl_for((int)[item tag]);
 		if (d == nil) {
@@ -310,10 +322,13 @@ static void vgio_menu_sync_keys(NSMenu *menu, BOOL forKey, BOOL off) {
 		}
 		if (d.submenu) {
 			vgio_menu_sync_items([item submenu], d);
-			vgio_menu_sync_keys([item submenu], forKey, off || d.disabled);
+			vgio_menu_sync_keys([item submenu], forKey, off || d.disabled, unshifted);
 			continue;
 		}
 		NSString *key = forKey && (off || d.disabled) ? @"" : d.key;
+		if (forKey && [key isEqualToString:@"+"] && [unshifted isEqualToString:@"="]) {
+			key = @"=";
+		}
 		if (![[item keyEquivalent] isEqualToString:key]) {
 			[item setKeyEquivalent:key];
 		}
@@ -347,6 +362,9 @@ static NSMenuItem *vgio_menu_item(VGioMenuDecl *d, VGioMenuTarget *target) {
 	if (d.control) {
 		mask |= NSEventModifierFlagControl;
 	}
+	if (d.option) {
+		mask |= NSEventModifierFlagOption;
+	}
 	[item setKeyEquivalentModifierMask:mask];
 	[item setEnabled:!d.disabled];
 	[item setTarget:target];
@@ -378,7 +396,7 @@ void vgio_menu_test_build(const char *menu) {
 	}
 }
 
-int vgio_menu_test_press(const char *chars, int shift, int control) {
+int vgio_menu_test_press(const char *chars, int shift, int control, int option) {
 	@autoreleasepool {
 		NSString *ignoring = chars != NULL ? @(chars) : @"";
 		NSString *typed = [ignoring lowercaseString];
@@ -388,6 +406,9 @@ int vgio_menu_test_press(const char *chars, int shift, int control) {
 		}
 		if (control != 0) {
 			flags |= NSEventModifierFlagControl;
+		}
+		if (option != 0) {
+			flags |= NSEventModifierFlagOption;
 		}
 		unsigned short code = 0;
 		if ([ignoring length] == 1) {
