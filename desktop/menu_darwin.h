@@ -68,6 +68,12 @@ extern int vgio_menu_test_press(const char *chars, int shift, int control, int o
 // gives NULL when the bar holds no such menu.
 extern char *vgio_menu_test_shown(const char *submenu);
 
+// vgio_menu_test_key gives the key equivalent of the item titled title in
+// the kept bar's one menu, as the menu shows it after AppKit updates it.
+// The caller frees the string. It gives NULL when the menu holds no such
+// item.
+extern char *vgio_menu_test_key(const char *title);
+
 // vgio_menu_apply makes the bar match the declaration, on the AppKit main
 // thread: every item this package added before is removed, and the current
 // declaration is added in its place. Asynchronous unless already on the main

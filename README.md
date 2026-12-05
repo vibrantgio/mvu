@@ -355,8 +355,11 @@ through cgo.
   `FilesDropped` messages resolved against them.
 - The menu bar: `NewMenuBar` adds `MenuItem` values to the application's menu
   bar, and choosing an item posts its message. `MenuBar.Set` changes an
-  item's title and disabled state. A key equivalent can add Control, and
-  `UpArrow` and `DownArrow` are the arrow keys. A submenu item holds a
+  item's title and disabled state. A key equivalent can add Control and
+  Option, and `UpArrow` and `DownArrow` are the arrow keys. An item with
+  "+" takes the key with Shift and without it. An item with `Do` runs it
+  in place of posting a message, so a library ships an item that does its
+  own work. `MenuBar.Item` returns an item as the bar holds it now. A submenu item holds a
   submenu of items, and `MenuBar.SetItems` replaces those items while the
   application runs. A submenu item is disabled as the application sets it.
   A disabled item in a menu or a submenu that the bar creates gives its key

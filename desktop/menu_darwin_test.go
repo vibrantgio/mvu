@@ -189,6 +189,36 @@ func TestAnItemWithOptionTakesItsKeyOnlyWithOption(t *testing.T) {
 	}
 }
 
+// An item with "+" and no Option takes Cmd-= and Shift-Cmd-=, and not
+// Option-Cmd-=. After a press of the unshifted key the menu shows "+"
+// again when it opens.
+func TestAnItemWithPlusTakesTheKeyWithShiftAndWithout(t *testing.T) {
+	NewMenuBar(testWindow(t),
+		MenuItem{Menu: "Page", Title: "Zoom In", Key: "+", Msg: menuNew{}},
+	)
+	for _, k := range []struct {
+		chars                string
+		shift, option, takes bool
+	}{
+		{"=", false, false, true},
+		{"+", true, false, true},
+		{"=", false, true, false},
+		{"+", true, true, false},
+	} {
+		nativeBuild("Page")
+		if got := nativePressWith(k.chars, k.shift, false, k.option); got != k.takes {
+			t.Errorf("%q shift=%v option=%v: the bar takes the key %v, want %v", k.chars, k.shift, k.option, got, k.takes)
+		}
+	}
+	nativeBuild("Page")
+	if !nativePress("=", false, false) {
+		t.Fatal("the bar does not take Cmd-=")
+	}
+	if got := nativeShownKey("Zoom In"); got != "+" {
+		t.Errorf("after Cmd-= the menu shows the key %q, want %q", got, "+")
+	}
+}
+
 // The board's Card menu, as the Notes and Reminders menu files measure it:
 // "Move Item" with Up on Ctrl-Cmd-Up and Down on Ctrl-Cmd-Down, and "Move to
 // Column" with no key, filled while the application runs.

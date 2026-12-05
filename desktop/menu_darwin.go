@@ -153,6 +153,19 @@ func nativePressWith(chars string, shift, control, option bool) bool {
 	return C.vgio_menu_test_press(c, cbool(shift), cbool(control), cbool(option)) != 0
 }
 
+// nativeShownKey is the key equivalent that the item titled title in the
+// one menu of the bar of the last nativeBuild shows when the menu opens.
+func nativeShownKey(title string) string {
+	t := C.CString(title)
+	defer C.free(unsafe.Pointer(t))
+	out := C.vgio_menu_test_key(t)
+	if out == nil {
+		return ""
+	}
+	defer C.free(unsafe.Pointer(out))
+	return C.GoString(out)
+}
+
 // nativeShown is what the submenu titled submenu of the bar of the last
 // nativeBuild shows when it opens, or the bar's one menu when submenu is
 // its title: one line per item, its title and "off" for a disabled item.

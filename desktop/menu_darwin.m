@@ -481,6 +481,17 @@ char *vgio_menu_test_shown(const char *submenu) {
 	}
 }
 
+char *vgio_menu_test_key(const char *title) {
+	@autoreleasepool {
+		[vgio_menu_test_target menuNeedsUpdate:vgio_menu_test_menu];
+		NSMenuItem *item = [vgio_menu_test_menu itemWithTitle:title != NULL ? @(title) : @""];
+		if (item == nil) {
+			return NULL;
+		}
+		return strdup([[item keyEquivalent] UTF8String]);
+	}
+}
+
 char *vgio_menu_lookup(int tag, int *disabled) {
 	@autoreleasepool {
 		VGioMenuDecl *d = vgio_menu_decl_for(tag);

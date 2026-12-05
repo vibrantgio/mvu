@@ -167,8 +167,11 @@
 // add to it. NSApp's main menu is an ordinary mutable menu all the same, so
 // [NewMenuBar] amends it in place: [MenuItem] values declare a menu, a title,
 // a one-character chord with the command modifier implied (an uppercase
-// letter adds Shift, and [MenuItem.Control] adds Control), and the message
-// choosing the item posts. [UpArrow] and [DownArrow] are the arrow keys.
+// letter adds Shift, [MenuItem.Control] adds Control and [MenuItem.Option]
+// adds Option), and the message choosing the item posts. [UpArrow] and
+// [DownArrow] are the arrow keys. An item with "+" takes the key with
+// Shift and without it, as a US keyboard types "+" with Shift-=. An item
+// with [MenuItem.Do] runs Do in place of posting a message.
 //
 //	menu := desktop.NewMenuBar(w,
 //		desktop.MenuItem{Menu: "File", Title: "New Note", Key: "n", Msg: NewNote{}},
