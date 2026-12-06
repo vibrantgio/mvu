@@ -11,9 +11,9 @@ require (
 	github.com/vibrantgio/circle v0.0.7
 	github.com/vibrantgio/gradient v0.0.7
 	github.com/vibrantgio/ivg/raster/gio v0.2.1
-	github.com/vibrantgio/mvu v1.1.6
+	github.com/vibrantgio/mvu v1.1.7
 	github.com/vibrantgio/textdraw v0.1.0
-	github.com/vibrantgio/theme v1.6.1
+	github.com/vibrantgio/theme v1.6.2
 	golang.org/x/exp/shiny v0.0.0-20260727155853-b88d891fe743
 )
 
