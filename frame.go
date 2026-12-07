@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/app"
@@ -118,7 +119,7 @@ func RememberFrame(w *Window, appName string, options ...FrameOptions) error {
 		delay = frameDelay
 	}
 
-	memory := &frameMemory{path: path, delay: delay}
+	memory := &frameMemory{path: path, delay: delay, wake: w.window.Invalidate}
 	memory.write = func(f Frame) error { return saveFrame(memory.path, f) }
 
 	remembered, restore := rememberedFrame(path, platformScreens())
@@ -230,16 +231,29 @@ func frameOnScreen(f Frame, screens []Frame) bool {
 //
 // Changes arrive from two directions and neither is on a schedule of its own:
 // on macOS from the native window's own move and resize notifications, on the
-// other platforms from the size carried by each frame event. Both call
-// [frameMemory.record], which is why the debounce lives here rather than at
-// either source.
+// other platforms from the size carried by each frame event. The window's
+// goroutine records both through [frameMemory.record], which is why the
+// debounce lives here rather than at either source, and it writes the file.
 type frameMemory struct {
 	path  string
 	delay time.Duration
-	// write is the one seam this type has. It is a field so a test can count
+	// write is a field so that a test can count
 	// the writes a burst produces without going near a file system.
 	write func(Frame) error
 
+	// The platform's reports wait here until the window's goroutine takes
+	// them (see [frameMemory.report]). opened holds the first report, which
+	// is the baseline, and latest holds the newest of the others. due says
+	// that the delay has passed and the window's goroutine is to write the
+	// file. wake asks the window for an event; it is the window's Invalidate.
+	due      atomic.Bool
+	reported atomic.Bool
+	opened   atomic.Pointer[Frame]
+	latest   atomic.Pointer[Frame]
+	wake     func()
+
+	// mu guards the fields below. The window's goroutine is the one writer;
+	// a test reads them from its own goroutine.
 	mu sync.Mutex
 	// current is the last frame handed in, baseline included; pending says
 	// whether it still has to reach the file. haveCurrent separates the
@@ -273,16 +287,61 @@ func (m *frameMemory) record(f Frame) {
 	m.current = f
 	m.pending = true
 	if m.timer == nil {
-		m.timer = time.AfterFunc(m.delay, m.flush)
+		m.timer = time.AfterFunc(m.delay, m.elapse)
 		return
 	}
 	m.timer.Reset(m.delay)
 }
 
-// flush writes what is pending, if anything. It runs on the timer's goroutine
-// and, through [frameMemory.stop], on the render goroutine as the window is
-// destroyed; a failed write is dropped rather than retried, because a frame
-// nobody could store is not worth a second window's worth of attention.
+// report takes one frame that the platform reported, on the platform's
+// main thread. It changes no state there: it keeps the frame for the
+// window's goroutine and wakes the window from a goroutine of its own,
+// because Gio's Invalidate takes the window's lock, and on the main thread
+// that lock can deadlock. A later report replaces a report that the window
+// has not taken yet, except the first, which is the baseline. Each wake
+// costs the window one frame, so a drag that moves the window draws it.
+func (m *frameMemory) report(f Frame) {
+	if m.reported.Swap(true) {
+		m.latest.Store(&f)
+	} else {
+		m.opened.Store(&f)
+	}
+	if m.wake != nil {
+		go m.wake()
+	}
+}
+
+// elapse runs on the timer's goroutine when a change has stood still for
+// the delay. It writes nothing: it marks the write as due and wakes the
+// window, whose goroutine writes the file.
+func (m *frameMemory) elapse() {
+	m.due.Store(true)
+	if m.wake != nil {
+		m.wake()
+	}
+}
+
+// takeReports runs on the window's goroutine. It records what the platform
+// reported since the last call, and it writes the file when the delay has
+// passed. It reads latest before opened: report writes opened before any
+// latest, so a latest that is seen here comes with its opened, and the
+// baseline is recorded first.
+func (m *frameMemory) takeReports() {
+	latest := m.latest.Swap(nil)
+	if opened := m.opened.Swap(nil); opened != nil {
+		m.record(*opened)
+	}
+	if latest != nil {
+		m.record(*latest)
+	}
+	if m.due.Swap(false) {
+		m.flush()
+	}
+}
+
+// flush writes what is pending, if anything. It runs on the window's
+// goroutine, after the delay and as the window is destroyed. A failed write
+// is dropped and not tried again.
 func (m *frameMemory) flush() {
 	m.mu.Lock()
 	pending, f := m.pending, m.current
@@ -369,6 +428,7 @@ func (w *Window) recordFrame(width, height int, metric unit.Metric) {
 func (w *Window) stopFrameMemory() {
 	platformForgetFrame()
 	if memory := w.frame.Swap(nil); memory != nil {
+		memory.takeReports()
 		memory.stop()
 	}
 }

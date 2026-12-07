@@ -87,20 +87,29 @@ func platformForgetFrame() { reporter.Store(nil) }
 
 // vgioFrameChanged is called from the window's move and resize notifications
 // on the AppKit main thread, with the frame already in mvu's own top-left
-// space and in points, which equal dp. The debounce is on the other side of
-// this call, so a drag of the window's edge lands here per notification and
-// reaches the file once.
+// space and in points, which equal dp. It changes nothing on the main
+// thread: it gives the frame to the window's goroutine, which records it.
+// The debounce is on the other side of that record, so a drag of the
+// window's edge arrives here per notification and reaches the file once.
 //
 //export vgioFrameChanged
 func vgioFrameChanged(x, y, width, height C.double) {
 	if memory := reporter.Load(); memory != nil {
-		memory.record(Frame{
+		memory.report(Frame{
 			X:      roundDp(float64(x)),
 			Y:      roundDp(float64(y)),
 			Width:  roundDp(float64(width)),
 			Height: roundDp(float64(height)),
 		})
 	}
+}
+
+// platformMoveWindow moves and resizes the application's window to f on the
+// main thread, as a drag by the user does. The real-window test uses it.
+func platformMoveWindow(w *Window, f Frame) {
+	w.Window().Run(func() {
+		C.vgio_frame_set(C.double(f.X), C.double(f.Y), C.double(f.Width), C.double(f.Height))
+	})
 }
 
 // dpOf restates one measured C length as whole dp.

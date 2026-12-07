@@ -13,10 +13,13 @@ static const NSWindowButton vgio_desktop_buttons[] = {
 	NSWindowZoomButton,
 };
 
-// The one measured value the Go side may read from any goroutine without a
-// hop to the main thread. Layout code queries the inset mid-frame, when the
-// main thread is parked in Gio's frame handoff and a dispatch_sync would
-// deadlock — so the query reads this cache and the re-assertion refreshes it.
+// The top inset as the main thread last measured it. It is a measurement of
+// the native window that layout reads, and no state: no message, model or
+// file holds it, and a new measurement replaces it. AppKit lets only the
+// main thread read the geometry, and layout reads the value on the window's
+// goroutine while the main thread waits in Gio's frame handoff, where a
+// dispatch_sync would deadlock. So the main thread writes the value here and
+// layout reads it, and the atomic is the handoff between the two threads.
 static _Atomic double vgio_desktop_inset = 0;
 
 // The horizontal companion to vgio_desktop_inset, cached and read on the same
@@ -52,6 +55,11 @@ static double vgio_desktop_home_x[3];
 static double vgio_desktop_home_lead = 0;
 
 // The subscriptions on the window itself, and the window they are on.
+//
+// The resize subscription runs on the main thread. It moves the buttons and
+// measures the insets, which AppKit lets only the main thread do. When the
+// insets change, it also asks the view to draw again; that request stays on
+// the main thread by choice, and the architecture check lists it as open.
 //
 // The resize one exists because AppKit re-lays the title-bar container on
 // every size change, which undoes a placement, and Gio's configuration
@@ -302,9 +310,11 @@ static void vgio_desktop_reassert_main(void) {
 	double prevLeading = atomic_exchange(&vgio_desktop_leading, leading);
 	double prev = atomic_exchange(&vgio_desktop_inset, inset);
 	if (prev != inset || prevLeading != leading) {
-		// The frame that triggered this re-assertion laid out with the stale
-		// inset. Redraw the way Gio's own Invalidate does, so the next frame
-		// picks the fresh value up even in an otherwise idle application.
+		// The frame that triggered this re-assertion laid out with the old
+		// inset, so the window must draw again to read the new one. This is
+		// the view's own redraw, which Gio's macOS driver also asks for, and
+		// it takes no Gio lock. Gio's Invalidate takes the window's lock, and
+		// on the main thread that lock can deadlock.
 		[[w contentView] setNeedsDisplay:YES];
 	}
 }

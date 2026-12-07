@@ -152,6 +152,7 @@ func TestFrameOnScreenMeasuresOverlap(t *testing.T) {
 func TestFrameMemoryWritesOnceForABurst(t *testing.T) {
 	writes := new(countingWrites)
 	memory := &frameMemory{delay: 60 * time.Millisecond, write: writes.write}
+	memory.wake = memory.takeReports // the window's goroutine, as a timer wakes it
 
 	memory.record(Frame{X: 100, Y: 100, Width: 1200, Height: 800}) // the baseline
 	last := Frame{}
@@ -180,6 +181,7 @@ func TestFrameMemoryWritesOnceForABurst(t *testing.T) {
 func TestFrameMemoryWritesNothingUntilTheFirstChange(t *testing.T) {
 	writes := new(countingWrites)
 	memory := &frameMemory{delay: 10 * time.Millisecond, write: writes.write}
+	memory.wake = memory.takeReports // the window's goroutine, as a timer wakes it
 
 	opened := Frame{X: 100, Y: 100, Width: 1200, Height: 800}
 	for range 5 {
@@ -317,4 +319,49 @@ func waitForWrites(t *testing.T, writes *countingWrites, want int) {
 	}
 	calls, _ := writes.state()
 	t.Fatalf("waited for %d writes, saw %d", want, calls)
+}
+
+// TestFrameMemoryTakesThePlatformsReportsOnTheWindowsGoroutine asserts that
+// a report changes nothing until the window's goroutine takes it, that each
+// report wakes the window, and that the first report stays the baseline
+// when later reports arrive before the window takes any.
+func TestFrameMemoryTakesThePlatformsReportsOnTheWindowsGoroutine(t *testing.T) {
+	writes := new(countingWrites)
+	wakes := make(chan struct{}, 8)
+	memory := &frameMemory{delay: 10 * time.Millisecond, write: writes.write,
+		wake: func() { wakes <- struct{}{} }}
+
+	opened := Frame{X: 100, Y: 100, Width: 1200, Height: 800}
+	moved := Frame{X: 300, Y: 100, Width: 1200, Height: 800}
+	memory.report(opened)
+	memory.report(Frame{X: 200, Y: 100, Width: 1200, Height: 800})
+	memory.report(moved)
+	for range 3 {
+		select {
+		case <-wakes:
+		case <-time.After(time.Second):
+			t.Fatal("a report did not wake the window")
+		}
+	}
+	memory.mu.Lock()
+	have := memory.haveCurrent
+	memory.mu.Unlock()
+	if have {
+		t.Fatal("a report recorded a frame before the window's goroutine took it")
+	}
+
+	memory.takeReports()
+	time.Sleep(40 * time.Millisecond)
+	if calls, _ := writes.state(); calls != 0 {
+		t.Fatalf("the timer's goroutine wrote %d times; want 0, the window's goroutine writes", calls)
+	}
+	memory.takeReports()
+	if calls, got := writes.state(); calls != 1 || got != moved {
+		t.Fatalf("the reports wrote %d times, last %+v; want 1 write of %+v", calls, got, moved)
+	}
+	memory.takeReports()
+	time.Sleep(40 * time.Millisecond)
+	if calls, _ := writes.state(); calls != 1 {
+		t.Fatalf("taking no new report wrote again, %d writes; want 1", calls)
+	}
 }

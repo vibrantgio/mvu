@@ -33,6 +33,11 @@ type Window struct {
 	// endOnClose makes the platform's close of the window end its run. A
 	// [OneWindow] sets it before the run starts, and Render reads it.
 	endOnClose bool
+
+	// raise is a request to bring the window to the front. Raise sets it
+	// from any goroutine, and Render's goroutine performs it. Gio's Perform
+	// is safe only on the goroutine that reads the window's events.
+	raise atomic.Bool
 }
 
 // viewEventBuffer is the capacity of the per-window view-event channel. View
@@ -139,11 +144,29 @@ func (w *Window) notifyFirstFrame() {
 }
 
 // Raise brings the window to the front of the application's windows, and
-// makes the application active. It never blocks: Gio waits for the
-// platform's UI thread to perform the raise, so Raise asks for it from a
-// goroutine of its own.
+// makes the application active. It never blocks. Raise records the request
+// and wakes the window, and the goroutine of the window's [Window.Render]
+// performs the raise after the next event. A window whose Render has not
+// started performs it after its first event.
+//
+// The wake runs on a goroutine of its own. Gio's Invalidate takes the
+// window's lock, and on the platform's main thread that lock can deadlock.
 func (w *Window) Raise() {
-	go w.window.Perform(system.ActionRaise)
+	w.raise.Store(true)
+	go w.window.Invalidate()
+}
+
+// afterEvent does, on Render's goroutine, the work that other goroutines
+// and the platform's main thread asked for: it records the frame that the
+// platform reported, and it performs a raise. It runs after each event.
+// After a frame event it runs once the frame is given to Gio.
+func (w *Window) afterEvent() {
+	if memory := w.frame.Load(); memory != nil {
+		memory.takeReports()
+	}
+	if w.raise.Swap(false) {
+		w.window.Perform(system.ActionRaise)
+	}
 }
 
 func (w *Window) Messages() rx.Observable[Message] {
@@ -293,6 +316,7 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 				}
 				w.forwardViewEvent(e)
 			}
+			w.afterEvent()
 			again()
 		})
 	})

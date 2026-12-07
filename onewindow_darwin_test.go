@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -19,6 +20,9 @@ import (
 // process's main goroutine, and app.Main never returns, so the child is
 // this binary run again with oneWindowChildEnv set.
 const oneWindowChildEnv = "VGIO_MVU_ONE_WINDOW_CHILD"
+
+// oneWindowFrameEnv names the file the child's main window keeps its frame in.
+const oneWindowFrameEnv = "VGIO_MVU_ONE_WINDOW_FRAME"
 
 // What the child's exit statuses mean to the parent.
 const (
@@ -49,7 +53,8 @@ func TestMain(m *testing.M) {
 	app.Main()
 }
 
-// oneWindowChild opens a main window and then the OneWindow's window,
+// oneWindowChild opens a main window, moves it and waits for the moved
+// frame in the frame file. Then it opens the OneWindow's window,
 // raises the main window, shows the OneWindow again, closes its window
 // and shows it once more. It reports through its exit status.
 func oneWindowChild() {
@@ -69,10 +74,34 @@ func oneWindowChild() {
 	size := app.Size(unit.Dp(320), unit.Dp(200))
 
 	mainWin := NewWindow(app.Title(oneWindowMain), size)
+	framePath := os.Getenv(oneWindowFrameEnv)
+	if err := RememberFrame(mainWin, "mvu-test", FrameOptions{Path: framePath, Delay: 100 * time.Millisecond}); err != nil {
+		fail("RememberFrame: %v", err)
+	}
 	go mainWin.Render().Wait()
 	if !await(oneWindowFirstFrame, func() bool { return frontWindow() == oneWindowMain }) {
 		fmt.Println("the main window never came on screen")
 		os.Exit(oneWindowChildNoWindow)
+	}
+
+	// The platform's move notification alone brings the moved frame to the
+	// file: the window's goroutine records it, with no other input.
+	memory := mainWin.frame.Load()
+	if !await(oneWindowStep, func() bool {
+		memory.mu.Lock()
+		defer memory.mu.Unlock()
+		return memory.haveCurrent
+	}) {
+		fail("the window's goroutine never recorded the frame the window opened with")
+	}
+	moved := Frame{X: 140, Y: 160, Width: 320, Height: 200}
+	platformMoveWindow(mainWin, moved)
+	if !await(oneWindowStep, func() bool {
+		f, ok := loadFrame(framePath)
+		return ok && f == moved
+	}) {
+		f, _ := loadFrame(framePath)
+		fail("the moved frame did not reach the file; the file holds %+v, want %+v", f, moved)
 	}
 
 	runs := make(chan *Window, 4)
@@ -146,7 +175,8 @@ func TestOneWindowOnRealWindows(t *testing.T) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), oneWindowChildEnv+"=1")
+	cmd.Env = append(os.Environ(), oneWindowChildEnv+"=1",
+		oneWindowFrameEnv+"="+filepath.Join(t.TempDir(), "window.json"))
 	out, err := cmd.CombinedOutput()
 	t.Logf("child: %s", out)
 	if err == nil {

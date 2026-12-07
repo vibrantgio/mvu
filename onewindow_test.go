@@ -140,3 +140,17 @@ func TestShowAfterTheCloseOpensANewWindow(t *testing.T) {
 		t.Fatalf("ran %d windows and raised %d, want 2 and 0", started, raised)
 	}
 }
+
+// Two raises of a window whose run has not read an event do not race.
+// The run's goroutine performs the raise; a raise asks for it and waits
+// for nothing.
+func TestTwoRaisesOfAWindowDoNotRace(t *testing.T) {
+	w := NewWindow()
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() { defer wg.Done(); w.Raise() }()
+	}
+	wg.Wait()
+	time.Sleep(50 * time.Millisecond)
+}
