@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -346,19 +347,37 @@ func TestSetItemsPanicsOnAMalformedCall(t *testing.T) {
 	}
 }
 
-// SettingsItem given a function panics at once, with a text that names
-// the function form and the message form.
-func TestTheSettingsItemTakesNoFunction(t *testing.T) {
-	for _, fn := range []mvu.Message{func() {}, func(*mvu.Window) {}} {
-		func() {
-			defer func() {
-				r := recover()
-				text, _ := r.(string)
-				if !strings.Contains(text, "not a function") || !strings.Contains(text, "SettingsItem(OpenSettings{})") {
-					t.Errorf("SettingsItem(%T) panicked with %v, want a text that names the message form and the function form", fn, r)
-				}
-			}()
-			SettingsItem(fn)
+// An item whose Msg is a function stops the menu bar at once, in
+// NewMenuBar and in SetItems, with a text that names the message form and
+// the function form. The Settings item is such an item when its message is
+// a function. An item with no Msg is well formed.
+func TestNoItemTakesAFunction(t *testing.T) {
+	wantPanic := func(t *testing.T, what string, f func()) {
+		t.Helper()
+		defer func() {
+			r := recover()
+			text, _ := r.(string)
+			if !strings.Contains(text, "not a function") || !strings.Contains(text, "Msg: Chosen{}") {
+				t.Errorf("%s panicked with %v, want a text that names the message form and the function form", what, r)
+			}
 		}()
+		f()
 	}
+	for _, fn := range []mvu.Message{func() {}, func(*mvu.Window) {}} {
+		wantPanic(t, fmt.Sprintf("NewMenuBar with SettingsItem(%T)", fn), func() {
+			NewMenuBar(testWindow(t), SettingsItem(fn))
+		})
+		wantPanic(t, fmt.Sprintf("NewMenuBar with an item whose Msg is %T", fn), func() {
+			NewMenuBar(testWindow(t), MenuItem{Menu: "File", Title: "New", Key: "n", Msg: fn})
+		})
+		wantPanic(t, fmt.Sprintf("NewMenuBar with a submenu item whose Msg is %T", fn), func() {
+			NewMenuBar(testWindow(t), MenuItem{Menu: "Card", Title: "Move to Column", Submenu: true,
+				Items: []MenuItem{{Title: "Done", Msg: fn}}})
+		})
+		m := NewMenuBar(testWindow(t), MenuItem{Menu: "Card", Title: "Move to Column", Submenu: true})
+		wantPanic(t, fmt.Sprintf("SetItems with an item whose Msg is %T", fn), func() {
+			m.SetItems(0, MenuItem{Title: "Done", Msg: fn})
+		})
+	}
+	NewMenuBar(testWindow(t), MenuItem{Menu: "File", Title: "Close", Key: "w"})
 }

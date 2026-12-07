@@ -34,13 +34,9 @@ const SettingsTitle = "Settings…"
 // The application menu takes the item's key equivalent while the item is
 // enabled, by the platform's own rules, so Cmd-comma never reaches a window.
 //
-// msg is a message, never a function: SettingsItem panics when msg is a
-// func value, because the item posts msg and calls nothing.
+// msg is a message, never a function: [NewMenuBar] panics on an item whose
+// Msg is a func value.
 func SettingsItem(msg mvu.Message) MenuItem {
-	if msg != nil && reflect.TypeOf(msg).Kind() == reflect.Func {
-		panic("desktop: SettingsItem takes the Settings window's message, as SettingsItem(OpenSettings{}), " +
-			"not a function, as SettingsItem(func() { ... }): the item posts its message, and the application's update opens the window")
-	}
 	return MenuItem{Menu: ApplicationMenu, Title: SettingsTitle, Key: ",", Msg: msg}
 }
 
@@ -119,7 +115,8 @@ type MenuItem struct {
 	// changes nothing by itself: the application's update function performs
 	// the action. A library that ships an item also ships the item's message
 	// type and a handler, and the update function gives the message to the
-	// handler.
+	// handler. Msg is never a function: [NewMenuBar] and [MenuBar.SetItems]
+	// panic on a func value, because the item posts Msg and calls nothing.
 	Msg mvu.Message
 
 	// Submenu makes the item open a submenu that holds Items, in order. A
@@ -236,6 +233,10 @@ func checkItem(it MenuItem, inSubmenu bool) {
 	}
 	if it.Submenu && (it.Key != "" || it.Control || it.Option || it.Msg != nil) {
 		panic("desktop: submenu item " + it.Title + " has no Key and no Msg")
+	}
+	if it.Msg != nil && reflect.TypeOf(it.Msg).Kind() == reflect.Func {
+		panic("desktop: MenuItem " + it.Title + " takes a message value, as Msg: Chosen{}, " +
+			"not a function, as Msg: func() { ... }: the item posts its message, and the application's update performs the action")
 	}
 	for _, sub := range it.Items {
 		checkItem(sub, true)
