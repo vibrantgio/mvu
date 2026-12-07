@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -342,5 +343,22 @@ func TestSetItemsPanicsOnAMalformedCall(t *testing.T) {
 			}()
 			m.SetItems(tc.i, tc.items...)
 		})
+	}
+}
+
+// SettingsItem given a function panics at once, with a text that names
+// the function form and the message form.
+func TestTheSettingsItemTakesNoFunction(t *testing.T) {
+	for _, fn := range []mvu.Message{func() {}, func(*mvu.Window) {}} {
+		func() {
+			defer func() {
+				r := recover()
+				text, _ := r.(string)
+				if !strings.Contains(text, "not a function") || !strings.Contains(text, "SettingsItem(OpenSettings{})") {
+					t.Errorf("SettingsItem(%T) panicked with %v, want a text that names the message form and the function form", fn, r)
+				}
+			}()
+			SettingsItem(fn)
+		}()
 	}
 }
