@@ -27,15 +27,14 @@ const SettingsTitle = "Settings…"
 
 // SettingsItem returns the application menu's Settings item: [SettingsTitle]
 // with Cmd-comma, the key equivalent of the platform's Settings item.
-// Choosing it, or pressing Cmd-comma, runs open. open opens the
-// application's one Settings window, or brings it to the front when it is
-// open, as [mvu.OneWindow.Show] does. open runs on the platform's UI thread
-// and must not block.
+// Choosing it, or pressing Cmd-comma, posts msg. The application's update
+// function opens the application's one Settings window when msg arrives, or
+// brings it to the front when it is open, as [mvu.OneWindow.Show] does.
 //
 // The application menu takes the item's key equivalent while the item is
 // enabled, by the platform's own rules, so Cmd-comma never reaches a window.
-func SettingsItem(open func()) MenuItem {
-	return MenuItem{Menu: ApplicationMenu, Title: SettingsTitle, Key: ",", Do: open}
+func SettingsItem(msg mvu.Message) MenuItem {
+	return MenuItem{Menu: ApplicationMenu, Title: SettingsTitle, Key: ",", Msg: msg}
 }
 
 // UpArrow and DownArrow are the [MenuItem.Key] values of the up and down
@@ -109,15 +108,12 @@ type MenuItem struct {
 
 	// Msg is the message posted when the item is chosen. The same value is
 	// posted on every choice, so it is a value the application's update
-	// function reads as its purpose — [MenuBar] never mutates it.
+	// function reads as its purpose — [MenuBar] never mutates it. The item
+	// changes nothing by itself: the application's update function performs
+	// the action. A library that ships an item also ships the item's message
+	// type and a handler, and the update function gives the message to the
+	// handler.
 	Msg mvu.Message
-
-	// Do, when it is set, runs when the item is chosen, and Msg is nil: the
-	// choice posts no message. It lets a library ship an item that does its
-	// own work, with no case in the application's update function. Do runs
-	// on the platform's UI thread with no lock held, so it may call
-	// [MenuBar.Set]. It must not block. An item of a submenu has no Do.
-	Do func()
 
 	// Submenu makes the item open a submenu that holds Items, in order. A
 	// submenu item has no Key and no Msg, and choosing it posts nothing.
@@ -164,7 +160,6 @@ type MenuBar struct {
 type menuAction struct {
 	bar *MenuBar
 	msg mvu.Message
-	do  func()
 }
 
 // menuActions maps each declared item's tag to what choosing it does. It must
@@ -232,11 +227,8 @@ func checkItem(it MenuItem, inSubmenu bool) {
 	if !it.Submenu && len(it.Items) > 0 {
 		panic("desktop: MenuItem " + it.Title + " holds Items but is no Submenu")
 	}
-	if it.Submenu && (it.Key != "" || it.Control || it.Option || it.Msg != nil || it.Do != nil) {
-		panic("desktop: submenu item " + it.Title + " has no Key, no Msg and no Do")
-	}
-	if it.Do != nil && (inSubmenu || it.Msg != nil) {
-		panic("desktop: MenuItem " + it.Title + " with Do has no Msg and is in no submenu")
+	if it.Submenu && (it.Key != "" || it.Control || it.Option || it.Msg != nil) {
+		panic("desktop: submenu item " + it.Title + " has no Key and no Msg")
 	}
 	for _, sub := range it.Items {
 		checkItem(sub, true)
@@ -246,7 +238,7 @@ func checkItem(it MenuItem, inSubmenu bool) {
 // newTag gives a new tag to item it of m. menuMu is held.
 func (m *MenuBar) newTag(it MenuItem) int {
 	menuNextTag++
-	menuActions[menuNextTag] = menuAction{bar: m, msg: it.Msg, do: it.Do}
+	menuActions[menuNextTag] = menuAction{bar: m, msg: it.Msg}
 	return menuNextTag
 }
 
@@ -388,16 +380,17 @@ func (m *MenuBar) post(msg mvu.Message) {
 // chooseMenuTag routes one native menu callback to the bar that declared the
 // item. An unknown tag — an item from a build that no longer exists — resolves
 // nowhere, silently. The lock is held across a message's delivery; post never
-// blocks, so the UI thread is never held up. An item's Do runs after the lock
-// is released, so Do may call [MenuBar.Set].
+// blocks, so the UI thread is never held up.
+//
+// The callback changes no state and asks no window to draw again: it only
+// posts the item's message. On this platform the callback runs on the main
+// thread. There, Gio's Window.Invalidate holds the window's lock while it
+// runs the main thread's event flush, and the flush takes the same lock, so
+// the main thread hangs.
 func chooseMenuTag(tag int) {
 	menuMu.Lock()
-	a, ok := menuActions[tag]
-	if ok && a.do == nil && a.msg != nil {
+	defer menuMu.Unlock()
+	if a, ok := menuActions[tag]; ok && a.msg != nil {
 		a.bar.post(a.msg)
-	}
-	menuMu.Unlock()
-	if ok && a.do != nil {
-		a.do()
 	}
 }

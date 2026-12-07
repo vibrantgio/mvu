@@ -80,4 +80,12 @@ extern char *vgio_menu_test_key(const char *title);
 // thread; a no-op while no application or no main menu exists.
 extern void vgio_menu_apply(void);
 
+// vgio_menu_test_choose chooses the item with tag in the application's
+// menu bar on the AppKit main thread, through the item's own action, as a
+// person chooses it. It returns at once. vgio_menu_test_choice gives how
+// far the last choice got: 1 queued, 2 the action runs, 3 the action
+// returned, 4 the bar holds no item with tag. Test only.
+extern void vgio_menu_test_choose(int tag);
+extern int vgio_menu_test_choice(void);
+
 #endif

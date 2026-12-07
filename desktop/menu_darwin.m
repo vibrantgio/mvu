@@ -18,6 +18,7 @@
 
 #import <AppKit/AppKit.h>
 
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -612,4 +613,45 @@ void vgio_menu_apply(void) {
 			vgio_menu_apply_main();
 		}
 	});
+}
+
+// The state of the last vgio_menu_test_choose. Test only.
+static atomic_int vgio_menu_test_state = 0;
+
+// vgio_menu_test_find gives the item of menu or of its submenus that has tag and
+// this package's action, or nil.
+static NSMenuItem *vgio_menu_test_find(NSMenu *menu, int tag) {
+	for (NSMenuItem *item in [menu itemArray]) {
+		if ([item tag] == tag && [item action] == @selector(vgioMenuChosen:)) {
+			return item;
+		}
+		if ([item hasSubmenu]) {
+			NSMenuItem *found = vgio_menu_test_find([item submenu], tag);
+			if (found != nil) {
+				return found;
+			}
+		}
+	}
+	return nil;
+}
+
+void vgio_menu_test_choose(int tag) {
+	atomic_store(&vgio_menu_test_state, 1);
+	dispatch_async(dispatch_get_main_queue(), ^{
+		@autoreleasepool {
+			NSMenuItem *item = vgio_menu_test_find([NSApp mainMenu], tag);
+			if (item == nil) {
+				atomic_store(&vgio_menu_test_state, 4);
+				return;
+			}
+			atomic_store(&vgio_menu_test_state, 2);
+			NSMenu *menu = [item menu];
+			[menu performActionForItemAtIndex:[menu indexOfItem:item]];
+			atomic_store(&vgio_menu_test_state, 3);
+		}
+	});
+}
+
+int vgio_menu_test_choice(void) {
+	return atomic_load(&vgio_menu_test_state);
 }

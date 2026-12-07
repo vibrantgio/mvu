@@ -170,8 +170,7 @@
 // letter adds Shift, [MenuItem.Control] adds Control and [MenuItem.Option]
 // adds Option), and the message choosing the item posts. [UpArrow] and
 // [DownArrow] are the arrow keys. An item with "+" takes the key with
-// Shift and without it, as a US keyboard types "+" with Shift-=. An item
-// with [MenuItem.Do] runs Do in place of posting a message.
+// Shift and without it, as a US keyboard types "+" with Shift-=.
 //
 //	menu := desktop.NewMenuBar(w,
 //		desktop.MenuItem{Menu: "File", Title: "New Note", Key: "n", Msg: NewNote{}},
@@ -254,6 +253,11 @@
 //   - AppKit is called on its main thread only, reached through the
 //     window's Run; the package does this itself, and callbacks arriving
 //     FROM AppKit run on that thread too.
+//   - A menu callback changes no state and asks no window to draw again.
+//     It posts the chosen item's message, and the application's update
+//     function performs the action. Gio's Window.Invalidate on the main
+//     thread hangs that thread: it holds the window's lock while it runs
+//     the event flush, and the flush takes the same lock.
 //   - A drag callback never blocks — blocking freezes the compositor
 //     mid-drag. Events cross to the pipeline through a buffered channel with
 //     a non-blocking send; on overflow the oldest event is evicted, never

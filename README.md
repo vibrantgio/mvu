@@ -294,7 +294,7 @@ func Loop[Model any](messages rx.Observable[Message],
 - `Window() *app.Window` returns the underlying Gio window.
 - `Messages() rx.Observable[Message]` exposes messages emitted by `MessageOp` during frames.
 - `Render(layers ...rx.Observable[layout.Widget]) rx.Subscription` drives the Gio event loop until the window is destroyed.
-- `Raise()` brings the window to the front of the application's windows. It never blocks, so a menu item may call it on the platform's UI thread.
+- `Raise()` brings the window to the front of the application's windows. It never blocks.
 
 ### `OneWindow`
 
@@ -364,9 +364,10 @@ through cgo.
   bar, and choosing an item posts its message. `MenuBar.Set` changes an
   item's title and disabled state. A key equivalent can add Control and
   Option, and `UpArrow` and `DownArrow` are the arrow keys. An item with
-  "+" takes the key with Shift and without it. An item with `Do` runs it
-  in place of posting a message, so a library ships an item that does its
-  own work. `MenuBar.Item` returns an item as the bar holds it now. A submenu item holds a
+  "+" takes the key with Shift and without it. An item changes nothing by
+  itself: a library that ships an item ships its message type and a
+  handler, and the application's update function gives the message to the
+  handler. `SettingsItem` takes the Settings item's message. `MenuBar.Item` returns an item as the bar holds it now. A submenu item holds a
   submenu of items, and `MenuBar.SetItems` replaces those items while the
   application runs. A submenu item is disabled as the application sets it.
   A disabled item in a menu or a submenu that the bar creates gives its key

@@ -331,8 +331,7 @@ func TestASubmenuItemIsDisabledAsTheApplicationSetsIt(t *testing.T) {
 // The key press has no application to send the item's action to, so the
 // choice is made through the item's tag, as the menu target makes it.
 func TestTheSettingsItemTakesCmdComma(t *testing.T) {
-	opened := 0
-	m := NewMenuBar(testWindow(t), SettingsItem(func() { opened++ }))
+	m := NewMenuBar(testWindow(t), SettingsItem(menuSettings{}))
 	if !nativeTakesKey(ApplicationMenu, ",", false) {
 		t.Fatal("the application menu does not take Cmd-comma")
 	}
@@ -340,7 +339,12 @@ func TestTheSettingsItemTakesCmdComma(t *testing.T) {
 		t.Fatalf("the Settings item shows the key %q, want \",\"", got)
 	}
 	chooseMenuTag(m.tags[0])
-	if opened != 1 {
-		t.Fatalf("choosing the Settings item ran open %d times, want 1", opened)
+	select {
+	case got := <-m.msgs:
+		if _, ok := got.(menuSettings); !ok {
+			t.Fatalf("choosing the Settings item posted %T, want desktop.menuSettings", got)
+		}
+	default:
+		t.Fatal("choosing the Settings item posted nothing")
 	}
 }

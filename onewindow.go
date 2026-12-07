@@ -13,12 +13,18 @@ import (
 // window with its close button, its run ends, and the next Show opens a new
 // window. The application's other windows stay in use while it is open.
 //
-// Declare it once, beside the main window, and call Show from a menu item:
+// Declare it once, beside the main window. The Settings item posts a
+// message, and the application's update function calls Show when the
+// message arrives:
 //
 //	settings := mvu.NewOneWindow(func(w *mvu.Window) error {
 //		return w.Render(layers...).Wait()
 //	}, app.Title("Settings"))
-//	desktop.SettingsItem(settings.Show)
+//	desktop.SettingsItem(OpenSettings{})
+//
+//	// In the update function:
+//	case OpenSettings:
+//		settings.Show()
 type OneWindow struct {
 	options []app.Option
 	run     func(*Window) error
@@ -44,9 +50,8 @@ func NewOneWindow(run func(w *Window) error, options ...app.Option) *OneWindow {
 
 // Show opens the window when none is open, and brings the open window to the
 // front otherwise. It never blocks: run gets a goroutine of its own, and the
-// raise does not wait for the platform. A menu item's Do therefore calls
-// Show on the platform's UI thread. Two calls before the first window draws
-// open one window.
+// raise does not wait for the platform. Two calls before the first window
+// draws open one window.
 func (o *OneWindow) Show() {
 	o.mu.Lock()
 	if w := o.open; w != nil {

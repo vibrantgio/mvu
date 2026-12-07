@@ -141,8 +141,7 @@ func (w *Window) notifyFirstFrame() {
 // Raise brings the window to the front of the application's windows, and
 // makes the application active. It never blocks: Gio waits for the
 // platform's UI thread to perform the raise, so Raise asks for it from a
-// goroutine of its own. A menu item's Do may therefore call it on that
-// thread.
+// goroutine of its own.
 func (w *Window) Raise() {
 	go w.window.Perform(system.ActionRaise)
 }

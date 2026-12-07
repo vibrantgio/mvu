@@ -67,6 +67,8 @@ func TestMain(m *testing.M) {
 		go closeChild()
 	case os.Getenv(dropChildEnv) != "":
 		go dropChild()
+	case os.Getenv(menuChildEnv) != "":
+		go menuChild()
 	default:
 		os.Exit(m.Run())
 	}

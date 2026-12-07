@@ -46,50 +46,30 @@ func TestChoosingAnItemPostsItsMessage(t *testing.T) {
 	}
 }
 
-// An item with Do runs Do when it is chosen and posts no message. Do runs
-// with no lock held, so it can call Set on its own bar.
-func TestChoosingAnItemWithDoRunsDo(t *testing.T) {
-	var m *MenuBar
-	runs := 0
-	m = NewMenuBar(testWindow(t),
-		MenuItem{Menu: "View", Title: "Make Text Bigger", Key: "+", Option: true, Do: func() {
-			runs++
-			m.Set(0, "Make Text Bigger", true)
-		}},
-		MenuItem{Menu: "View", Title: "Toggle", Msg: menuToggle{}},
-	)
-	chooseMenuTag(m.tags[0])
-	if runs != 1 {
-		t.Fatalf("choosing the item ran Do %d times, want 1", runs)
-	}
-	if !m.Item(0).Disabled {
-		t.Error("Do's call to Set did not disable the item")
-	}
-	select {
-	case got := <-m.msgs:
-		t.Fatalf("choosing an item with Do posted %T, want nothing", got)
-	default:
-	}
-}
-
 // The Settings item is the platform's: "Settings…" with Cmd-comma, in the
-// application's own menu. Choosing it runs the function it was given and
-// posts no message.
+// application's own menu. Choosing it posts the message it was given, and
+// the callback runs nothing else.
 func TestTheSettingsItemIsThePlatforms(t *testing.T) {
-	opened := 0
-	it := SettingsItem(func() { opened++ })
+	it := SettingsItem(menuSettings{})
 	if it.Menu != ApplicationMenu || it.Title != "Settings\u2026" || it.Key != "," || it.Option || it.Control {
 		t.Fatalf("the Settings item is %q %q key %q, want the application menu's \"Settings…\" with Cmd-comma", it.Menu, it.Title, it.Key)
 	}
 	m := NewMenuBar(testWindow(t), it)
 	chooseMenuTag(m.tags[0])
 	chooseMenuTag(m.tags[0])
-	if opened != 2 {
-		t.Fatalf("two choices ran open %d times, want 2", opened)
+	for n := range 2 {
+		select {
+		case got := <-m.msgs:
+			if _, ok := got.(menuSettings); !ok {
+				t.Fatalf("choice %d posted %T, want desktop.menuSettings", n+1, got)
+			}
+		default:
+			t.Fatalf("choice %d posted nothing", n+1)
+		}
 	}
 	select {
 	case got := <-m.msgs:
-		t.Fatalf("choosing the Settings item posted %T, want nothing", got)
+		t.Fatalf("two choices posted a third message %T", got)
 	default:
 	}
 }
@@ -202,9 +182,6 @@ func TestAMalformedDeclarationPanics(t *testing.T) {
 		{"menu in a submenu", MenuItem{Title: "Move", Submenu: true, Items: []MenuItem{{Menu: "Card", Title: "Up", Msg: menuNew{}}}}},
 		{"untitled item in a submenu", MenuItem{Title: "Move", Submenu: true, Items: []MenuItem{{Msg: menuNew{}}}}},
 		{"submenu with Option", MenuItem{Title: "Move", Submenu: true, Option: true}},
-		{"submenu with Do", MenuItem{Title: "Move", Submenu: true, Do: func() {}}},
-		{"Do with a message", MenuItem{Title: "Bigger", Msg: menuNew{}, Do: func() {}}},
-		{"Do in a submenu", MenuItem{Title: "Move", Submenu: true, Items: []MenuItem{{Title: "Up", Do: func() {}}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {

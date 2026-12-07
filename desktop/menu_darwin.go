@@ -184,6 +184,27 @@ func nativeShown(submenu string) []string {
 	return strings.Split(shown, "\n")
 }
 
+// The states of a choice that [nativeChoose] made.
+const (
+	choiceQueued  = 1 // the main thread has not taken the choice
+	choiceRunning = 2 // the item's action runs on the main thread
+	choiceDone    = 3 // the item's action returned on the main thread
+	choiceNoItem  = 4 // the application's menu bar holds no item with the tag
+)
+
+// nativeChoose chooses the item with tag in the application's menu bar, as a
+// person chooses it: on the main thread, through the item's own action. It
+// returns at once, and [nativeChoice] gives how far the choice got. It needs
+// a running application. Test only.
+func nativeChoose(tag int) {
+	C.vgio_menu_test_choose(C.int(tag))
+}
+
+// nativeChoice gives the state of the last [nativeChoose].
+func nativeChoice() int {
+	return int(C.vgio_menu_test_choice())
+}
+
 func cbool(b bool) C.int {
 	if b {
 		return 1
