@@ -13,15 +13,10 @@ import (
 	"github.com/vibrantgio/mvu"
 )
 
-// The tests below exercise the drop pipeline without a native window, the
-// way the chrome's seam tests do: everything from the raw-event channel to
-// the message stream is platform-neutral, so a fake raw event driven through
-// sendRaw proves the goroutine plumbing on every platform. What the native
-// callbacks themselves do needs a live window and a real drag, and is proven
-// by the manual script.
+// Everything from the raw-event channel to the message stream is
+// platform-neutral. What the native callbacks do needs a live window and a
+// real drag.
 
-// collectMessages subscribes d.Messages and returns a snapshot func plus a
-// func reporting whether the stream completed.
 func collectMessages(t *testing.T, d *DropTarget) (func() []mvu.Message, func() bool) {
 	t.Helper()
 	var mu sync.Mutex
@@ -49,7 +44,6 @@ func collectMessages(t *testing.T, d *DropTarget) (func() []mvu.Message, func() 
 	return snapshot, completed
 }
 
-// await polls cond until it holds or the timeout expires.
 func await(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -61,10 +55,6 @@ func await(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// TestDropPipelineDeliversResolvedMessages drives fake raw events through
-// the target's non-blocking send — the same door the native callbacks use —
-// and asserts the zone-resolved messages arrive on the stream in order, and
-// that closing the target completes the stream so a consuming loop can end.
 func TestDropPipelineDeliversResolvedMessages(t *testing.T) {
 	w := mvu.NewWindow(app.Title("drop pipeline test"))
 	zones := &ZoneGroup{}
@@ -102,9 +92,8 @@ func TestDropPipelineDeliversResolvedMessages(t *testing.T) {
 	}
 }
 
-// TestDropTargetCloseIsIdempotent pins that the teardown path can run twice —
-// the detach event and the window's destruction both reach it — without a
-// double-close panic.
+// The detach event and the window's destruction both reach the teardown
+// path.
 func TestDropTargetCloseIsIdempotent(t *testing.T) {
 	w := mvu.NewWindow(app.Title("drop close test"))
 	d := NewDropTarget(w, &ZoneGroup{})
@@ -114,9 +103,6 @@ func TestDropTargetCloseIsIdempotent(t *testing.T) {
 	await(t, "stream completion", completed)
 }
 
-// TestNewDropTargetKinds pins the construction contract: no kinds means the
-// file-URL kind, and a kind this package does not implement fails loudly at
-// construction rather than as silently refused drags.
 func TestNewDropTargetKinds(t *testing.T) {
 	w := mvu.NewWindow(app.Title("drop kinds test"))
 
@@ -133,9 +119,8 @@ func TestNewDropTargetKinds(t *testing.T) {
 	NewDropTarget(w, &ZoneGroup{}, "image/png")
 }
 
-// TestNewDropTargetRequiresZones pins the nil-zones panic: without a
-// registry every drop would resolve to dead space and the target would be
-// silent forever, which is a construction error, not a runtime condition.
+// Without a registry every drop would resolve to dead space and the target
+// would be silent forever.
 func TestNewDropTargetRequiresZones(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -145,14 +130,9 @@ func TestNewDropTargetRequiresZones(t *testing.T) {
 	NewDropTarget(mvu.NewWindow(app.Title("drop zones test")), nil)
 }
 
-// TestSendRawEvictsOldestWhenFull pins the overflow policy at the native
-// boundary: the send never blocks, and when the buffer is full the OLDEST
-// event is evicted — stale hover positions are superseded by every later
-// event, and the newest event may be the drop itself, the one that must not
-// be lost behind a stalled pipeline.
 func TestSendRawEvictsOldestWhenFull(t *testing.T) {
-	// A bare target whose tracker goroutine is deliberately not running, so
-	// the channel actually fills.
+	// The tracker goroutine is deliberately not running, so the channel actually
+	// fills.
 	d := &DropTarget{raw: make(chan dragEvent, rawBuffer)}
 	for i := 0; i < rawBuffer; i++ {
 		d.sendRaw(dragEvent{kind: dragMove, pos: image.Pt(i, 0)})
@@ -169,7 +149,6 @@ func TestSendRawEvictsOldestWhenFull(t *testing.T) {
 		t.Fatal("sendRaw blocked on a full buffer")
 	}
 
-	// Drain: the drop must still be there; the evicted event is the oldest.
 	var got []dragEvent
 	for {
 		select {

@@ -9,9 +9,8 @@ import (
 	"gioui.org/unit"
 )
 
-// The stored platform reference, as a table: the five toolbar windows that
-// were measured all read 19/19/14/23/79, and the plain title bar reads
-// 9/9/14/23/69. Both rows must fall out of the band alone.
+// The stored platform reference: the five toolbar windows that were measured
+// all read 19/19/14/23/79, and the plain title bar reads 9/9/14/23/69.
 func TestButtonRunFollowsTheStoredReference(t *testing.T) {
 	tests := []struct {
 		name string
@@ -30,9 +29,6 @@ func TestButtonRunFollowsTheStoredReference(t *testing.T) {
 	}
 }
 
-// The two derivations are one rule from opposite ends: a caller with a band
-// and a caller with an inset must land on the same run, or the leading inset
-// no longer equals the top inset.
 func TestButtonRunAtAndInAgree(t *testing.T) {
 	for _, band := range []unit.Dp{32, 38, 52, 64} {
 		in := ButtonRunIn(band)
@@ -46,8 +42,6 @@ func TestButtonRunAtAndInAgree(t *testing.T) {
 	}
 }
 
-// A band of odd height has no whole-dp middle. Centring is still centring:
-// the run lands on the half line rather than being rounded off it.
 func TestButtonRunCentresOnAnOddBand(t *testing.T) {
 	got := ButtonRunIn(51)
 	want := ButtonRun{Leading: 18.5, Center: 25.5, Diameter: 14, Trailing: 78.5}
@@ -56,7 +50,6 @@ func TestButtonRunCentresOnAnOddBand(t *testing.T) {
 	}
 }
 
-// Trailing is the run's whole width: three circles at the platform's pitch.
 func TestButtonRunTrailingSpansTheGroup(t *testing.T) {
 	run := ButtonRunAt(19)
 	if want := run.Leading + 2*WindowButtonPitch + run.Diameter; run.Trailing != want {
@@ -84,16 +77,13 @@ func TestBandLeadFrom(t *testing.T) {
 	}
 }
 
-// With no native window behind the test there are no buttons to clear, so
-// the measured form must answer with the band's own gutter — which is also
-// what every platform that keeps its decorations gets.
+// With no native window behind the test there are no buttons to clear.
 func TestBandLeadWithoutAWindow(t *testing.T) {
 	if got := BandLead(12, 16); got != 16 {
 		t.Errorf("BandLead(12, 16) = %v with no window, want the gutter 16", got)
 	}
 }
 
-// bandGtx is a layout context at one pixel per dp, sized like a window.
 func bandGtx(w, h int) layout.Context {
 	return layout.Context{
 		Ops:         new(op.Ops),
@@ -103,8 +93,6 @@ func bandGtx(w, h int) layout.Context {
 }
 
 func TestInsetTop(t *testing.T) {
-	// The wrapped component records the constraints it was handed, so the
-	// test can assert on what the inset did to them rather than on pixels.
 	var seen layout.Constraints
 	probe := func(gtx layout.Context) layout.Dimensions {
 		seen = gtx.Constraints

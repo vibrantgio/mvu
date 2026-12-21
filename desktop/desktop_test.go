@@ -10,12 +10,8 @@ import (
 	"github.com/vibrantgio/mvu/desktop"
 )
 
-// Without a live native window there is nothing to assert against, so the
-// whole seam must be inert: registration, the notification fired by a later
-// Option call, and the inset query all run headless, on every platform,
-// without touching AppKit state that does not exist. This is the most a test
-// can prove without a real window; what the re-assertion does to actual
-// window chrome needs one, and is proven by an adopting application.
+// Without a live native window there is nothing to assert against. What the
+// re-assertion does to real window chrome needs a real window.
 func TestSeamInertWithoutNativeWindow(t *testing.T) {
 	w := mvu.NewWindow(append(desktop.FullSizeContent(), app.Title("desktop test"))...)
 	desktop.ShowWindowButtons(w)
@@ -32,9 +28,6 @@ func TestSeamInertWithoutNativeWindow(t *testing.T) {
 	}
 }
 
-// A placement asked for with no window to place anything in must be recorded
-// and forgotten about, not crash and not invent an inset: an application is
-// free to state where its row is before the first frame has drawn.
 func TestPlaceWindowButtonsInertWithoutNativeWindow(t *testing.T) {
 	w := mvu.NewWindow(append(desktop.FullSizeContent(), app.Title("desktop test"))...)
 	desktop.ShowWindowButtons(w)
@@ -50,9 +43,6 @@ func TestPlaceWindowButtonsInertWithoutNativeWindow(t *testing.T) {
 	}
 }
 
-// Dropping a placement is a supported state, not merely the absence of one:
-// zero hands the buttons back, and asking for zero when nothing was ever
-// placed is legal too.
 func TestPlaceWindowButtonsZeroIsAccepted(t *testing.T) {
 	desktop.PlaceWindowButtons(0)
 
@@ -61,20 +51,15 @@ func TestPlaceWindowButtonsZeroIsAccepted(t *testing.T) {
 	}
 }
 
-// The two-axis placement is under the same contract as the vertical one: a
-// request with no window to place anything in is recorded and forgotten
-// about, zero per axis is legal in every combination, and no combination
-// invents an inset. What the request does to real window chrome needs a real
-// window, and is proven by an adopting application.
 func TestPlaceWindowButtonsAtInertWithoutNativeWindow(t *testing.T) {
 	w := mvu.NewWindow(append(desktop.FullSizeContent(), app.Title("desktop test"))...)
 	desktop.ShowWindowButtons(w)
 
 	for _, c := range []struct{ leading, center int }{
-		{25, 22}, // both axes stated
-		{25, 0},  // leading alone, the line left to the system
-		{0, 22},  // the vertical call's own placement, spelled here
-		{0, 0},   // the full restore
+		{25, 22},
+		{25, 0},
+		{0, 22},
+		{0, 0},
 	} {
 		desktop.PlaceWindowButtonsAt(unit.Dp(c.leading), unit.Dp(c.center))
 		if got := desktop.TopInset(); got != 0 {

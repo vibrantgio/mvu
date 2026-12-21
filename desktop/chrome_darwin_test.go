@@ -12,9 +12,6 @@ import (
 	"github.com/vibrantgio/mvu/desktop"
 )
 
-// On macOS the options must ask Gio for the undecorated window — that toggle
-// is the whole full-size-content treatment on this platform — and nothing
-// else.
 func TestFullSizeContentRequestsUndecorated(t *testing.T) {
 	opts := desktop.FullSizeContent()
 	if len(opts) != 1 {
@@ -31,14 +28,10 @@ func TestFullSizeContentRequestsUndecorated(t *testing.T) {
 	}
 }
 
-// What the leading inset may report on this platform. A test binary has no
-// NSApplication, so the re-assertion returns before measuring anything and
-// the answer is the unmeasured 0 — the same headless case the cross-platform
-// test pins. Once a real window exists the answer is the trailing edge of the
-// three window buttons, which no macOS release has put anywhere near the
-// edges of this band; anything outside it is a coordinate-space error rather
-// than a system that moved the buttons, and this catches that without
-// nailing the test to one release's metrics.
+// A test binary has no NSApplication, so the re-assertion returns before
+// measuring anything and the answer is the unmeasured 0. Anything outside
+// the bounds is a coordinate-space error, and the bounds do not nail the
+// test to one release's metrics.
 func TestLeadingInsetIsUnmeasuredOrPlausible(t *testing.T) {
 	w := mvu.NewWindow(append(desktop.FullSizeContent(), app.Title("desktop test"))...)
 	desktop.ShowWindowButtons(w)

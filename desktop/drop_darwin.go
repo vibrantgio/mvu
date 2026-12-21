@@ -19,23 +19,14 @@ import (
 	"gioui.org/app"
 )
 
-// addDropMethodsOnce guards the class augmentation. Gio's windows all share
-// one view class, so adding the drag selectors to it is per-class and
-// therefore process-global and permanent: exactly once per process, however
-// many windows and drop targets exist. Per-view registration is the separate,
-// repeated half — see `DropTarget.register`.
+// Gio's windows all share one view class, so adding the drag selectors to it
+// is per-class, process-global and permanent: exactly once per process,
+// however many windows and drop targets exist.
 var addDropMethodsOnce sync.Once
 
-// viewTargets maps each registered native view pointer to the DropTarget
-// serving its window. It must be package-level state: the drag callbacks
-// re-enter Go from Objective-C carrying nothing but the view's `self`
-// pointer, so no instance, closure or argument can carry the owning target
-// across, and a pointer-keyed registry behind a mutex is the only bridge. It
-// is not an event bus and nothing subscribes to it: entries are owned by the
-// window lifecycle —
-// stored when a valid view event attaches a view, deleted when the invalid
-// event detaches it — so the map holds exactly the live views and leaks
-// nothing. dispatchRaw holds viewMu across lookup AND delivery so that
+// The drag callbacks re-enter Go from Objective-C carrying nothing but the
+// view's `self` pointer, so a pointer-keyed registry behind a mutex is the
+// only bridge. dispatchRaw holds viewMu across lookup AND delivery so that
 // release can guarantee no callback still touches a target after the entry
 // is gone.
 var (
@@ -43,15 +34,10 @@ var (
 	viewTargets = map[uintptr]*DropTarget{}
 )
 
-// handleViewEvent is the darwin half of the registration lifecycle. A valid
-// view event announces the native view joined a window: adopt it (state) and
-// register it (AppKit). Registration is per view instance, so EVERY valid
-// event registers again — a view that leaves and rejoins a window arrives
-// here as a fresh attach and gets a fresh registration; the class
-// augmentation inside register stays once-per-process. The invalid event
-// announces the view left its window: it is a real event, not an error, and
-// every native reference taken from the previous event is dead — release
-// drops them all.
+// Registration is per view instance, so EVERY valid event registers again.
+// The invalid event is a real event, not an error: every native reference
+// taken from the previous event is dead, and any other code holding one
+// must drop it.
 func (d *DropTarget) handleViewEvent(e app.ViewEvent) {
 	ake, ok := e.(app.AppKitViewEvent)
 	if !ok {
@@ -65,10 +51,7 @@ func (d *DropTarget) handleViewEvent(e app.ViewEvent) {
 	}
 }
 
-// adopt records view as the target's current native view and routes its
-// callbacks here. Pure bookkeeping — no AppKit — so it is testable without a
-// window. Idempotent for a repeated attach of the same view; an attach of a
-// different view supersedes the old entry so nothing leaks.
+// An attach of a different view supersedes the old entry so nothing leaks.
 func (d *DropTarget) adopt(view uintptr) {
 	d.mu.Lock()
 	old := d.view
@@ -83,13 +66,11 @@ func (d *DropTarget) adopt(view uintptr) {
 	viewMu.Unlock()
 }
 
-// release drops every reference to the target's native view: the view left
-// its window (or the window is being destroyed), and a retained stale view
-// pointer is a use-after-free waiting for a window close. Deliberately no
-// AppKit call is made — not even an unregister — because touching the view
-// on its way out is exactly the hazard. Holding viewMu for the delete
-// guarantees that once release returns, no drag callback can reach this
-// target again.
+// A retained stale view pointer is a use-after-free waiting for a window
+// close. No AppKit call is made, not even an unregister, because touching
+// the view on its way out is exactly the hazard. Holding viewMu for the
+// delete guarantees that once release returns, no drag callback can reach
+// this target again.
 func (d *DropTarget) release() {
 	d.mu.Lock()
 	view := d.view
@@ -106,11 +87,9 @@ func (d *DropTarget) release() {
 	debugf("desktop: drop target released view %#x", view)
 }
 
-// `register` performs the AppKit half on the main thread, through the
-// window's Run — the only sanctioned door to the native event-loop thread;
-// calling AppKit from any other goroutine appears to work and then fails
-// intermittently. The class augmentation runs once per process; the
-// per-instance registration runs for every view, every time it attaches.
+// The window's Run is the only sanctioned door to the native event-loop
+// thread; calling AppKit from any other goroutine appears to work and then
+// fails intermittently.
 func (d *DropTarget) register(view uintptr) {
 	d.w.Window().Run(func() {
 		addDropMethodsOnce.Do(func() {
@@ -122,11 +101,9 @@ func (d *DropTarget) register(view uintptr) {
 	})
 }
 
-// dispatchRaw routes one raw event from a drag callback to the target owning
-// the view. An unknown view — detached moments ago, or never registered —
-// delivers nowhere, silently: the window it belonged to is gone or leaving.
-// The lock is held across the delivery; sendRaw never blocks, so the AppKit
-// main thread is never meaningfully held up.
+// An unknown view delivers nowhere, silently: the window it belonged to is
+// gone or leaving. sendRaw never blocks, so holding the lock across the
+// delivery does not hold up the AppKit main thread.
 func dispatchRaw(view uintptr, ev dragEvent) {
 	viewMu.Lock()
 	defer viewMu.Unlock()
@@ -135,12 +112,10 @@ func dispatchRaw(view uintptr, ev dragEvent) {
 	}
 }
 
-// vgioDropUpdate is called from draggingEntered:/draggingUpdated:/
-// draggingExited: on the AppKit main thread. kind is the dragKind ordinal;
-// x/y/viewHeight are view coordinates in points and scale the backing scale
-// factor re-read for this very event — the pure half of the transform runs
-// here, Go-side, where its tests live. For an exit the coordinates are
-// meaningless and ignored by the tracker.
+// Called from draggingEntered:, draggingUpdated: and draggingExited: on the
+// AppKit main thread. scale is re-read for this very event, because a window
+// can move between displays of different scale mid-drag. For an exit the
+// coordinates are meaningless and ignored by the tracker.
 //
 //export vgioDropUpdate
 func vgioDropUpdate(view C.uintptr_t, kind C.int, x, y, viewHeight, scale C.double) {
@@ -150,10 +125,9 @@ func vgioDropUpdate(view C.uintptr_t, kind C.int, x, y, viewHeight, scale C.doub
 	})
 }
 
-// vgioDropPaths is called from performDragOperation: on the AppKit main
-// thread for a drop whose files all exist already. paths is a buffer of count
-// NUL-terminated UTF-8 paths laid end to end ('\0' being the one byte a POSIX
-// path cannot contain); the coordinate components are as in vgioDropUpdate.
+// Called from performDragOperation: on the AppKit main thread for a drop
+// whose files all exist already. paths holds count NUL-terminated UTF-8
+// paths laid end to end; NUL is the one byte a POSIX path cannot contain.
 //
 //export vgioDropPaths
 func vgioDropPaths(view C.uintptr_t, paths *C.char, length, count C.int, x, y, viewHeight, scale C.double) {
@@ -164,9 +138,8 @@ func vgioDropPaths(view C.uintptr_t, paths *C.char, length, count C.int, x, y, v
 	})
 }
 
-// dropPaths unpacks the native path buffer: count NUL-terminated UTF-8 paths
-// laid end to end. An empty buffer is no paths at all, not one empty path,
-// which is the case a drop of promises alone arrives in.
+// An empty buffer is no paths at all, not one empty path: a drop of
+// promises alone arrives that way.
 func dropPaths(paths *C.char, length, count C.int) []string {
 	if count <= 0 || length <= 0 {
 		return nil
@@ -179,11 +152,8 @@ func dropPaths(paths *C.char, length, count C.int) []string {
 	return split
 }
 
-// vgioDropPromiseBegin is called from performDragOperation: on the AppKit main
-// thread for a drop that carries file promises, and returns the id the drop's
-// files are reported under. promised is how many files the receivers promise
-// between them; the plain paths and the coordinate components are as in
-// vgioDropPaths.
+// Called from performDragOperation: on the AppKit main thread for a drop
+// that carries file promises.
 //
 //export vgioDropPromiseBegin
 func vgioDropPromiseBegin(view C.uintptr_t, paths *C.char, length, count, promised C.int, x, y, viewHeight, scale C.double) C.uint64_t {
@@ -192,12 +162,10 @@ func vgioDropPromiseBegin(view C.uintptr_t, paths *C.char, length, count, promis
 		dropPaths(paths, length, count), int(promised)))
 }
 
-// vgioDropPromiseFile is called from a promise reader, on the queue the
-// package hands the receivers rather than the main thread. Exactly one of the
-// two strings is set: path for a file that was written, failure for one that
-// was not. Reaching Go from that queue is safe — the view registry is behind a
-// mutex and the hand-off to the window's stream never blocks — so a promised
-// drop joins the stream the same way an ordinary drop does.
+// Called from a promise reader, on the package's queue rather than the main
+// thread. Exactly one of path and failure is set. Reaching Go from that
+// queue is safe: the view registry is behind a mutex and the hand-off to the
+// window's stream never blocks.
 //
 //export vgioDropPromiseFile
 func vgioDropPromiseFile(drop C.uint64_t, path, failure *C.char) {
@@ -213,26 +181,18 @@ func vgioDropPromiseFile(drop C.uint64_t, path, failure *C.char) {
 	addPromisedFile(uint64(drop), "")
 }
 
-// A drop that carries promises completes after the drag is over: the receivers
-// write their files on the package's queue, one file per reader call, and the
-// drop becomes one FilesDropped only once the last reader has run. The table
-// below holds the drops still being received, keyed by the id the native side
-// passes back with every file. It is package-level for the same reason the view
-// registry is: the reader calls re-enter Go carrying nothing but that id.
-//
-// Nothing here waits for a window. A window destroyed mid-receiving takes its
-// entry out of the view registry, so the assembled drop is routed nowhere and
-// the entry is gone either way — the table holds only drops still arriving.
+// A drop that carries promises completes after the drag is over, once the
+// last reader has run. The table is package-level for the same reason the
+// view registry is: the reader calls re-enter Go carrying nothing but the
+// id. A window destroyed mid-receiving leaves the drop routed nowhere.
 var (
 	promiseMu    sync.Mutex
 	promiseLast  uint64
 	promiseDrops = map[uint64]*promisedDrop{}
 )
 
-// promisedDrop is one drop being received: the plain URLs it also carried, the
-// files received so far, and how many readers are still to run. received grows
-// in the order the files were written, which is an order rather than a race
-// because the package's queue runs one reader at a time.
+// received grows in the order the files were written, which is an order
+// rather than a race because the package's queue runs one reader at a time.
 type promisedDrop struct {
 	view      uintptr
 	pos       image.Point
@@ -241,12 +201,9 @@ type promisedDrop struct {
 	remaining int
 }
 
-// beginPromisedDrop opens a drop whose promised files are being received and
-// returns its id. It also ends the hover then and there: the drag is over the
-// moment the drop is taken, while the drop's own event follows only once the
-// files are written — so a zone left to be un-highlighted by the delivery
-// would stay highlighted for as long as writing them takes, with nothing
-// dragging over it.
+// The hover ends here: the drag is over the moment the drop is taken, and a
+// zone left to be un-highlighted by the delivery would stay highlighted for
+// as long as writing the files takes.
 func beginPromisedDrop(view uintptr, pos image.Point, plain []string, promised int) uint64 {
 	promiseMu.Lock()
 	promiseLast++
@@ -260,15 +217,10 @@ func beginPromisedDrop(view uintptr, pos image.Point, plain []string, promised i
 	return drop
 }
 
-// addPromisedFile records one promised file against its drop — an empty path
-// being a promise the source did not fulfil — and delivers the drop once the
-// last reader has run: the plain URLs in the source's order followed by the
-// received files in the order they were written.
-//
-// A failed promise costs its own file and nothing else, because a source that
-// promises five files and writes four has still handed the application four.
-// A drop that received nothing at all is the one silence: a message with no
-// paths would say a drop happened and hand the application nothing.
+// A failed promise costs its own file and nothing else, because a source
+// that promises five files and writes four has still handed the application
+// four. A drop that received nothing is silent: a message with no paths
+// would say a drop happened and hand the application nothing.
 func addPromisedFile(drop uint64, path string) {
 	promiseMu.Lock()
 	d := promiseDrops[drop]

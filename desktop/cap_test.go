@@ -10,9 +10,6 @@ import (
 	"gioui.org/widget"
 )
 
-// capProbe is a page that records the constraints it was handed and fills
-// them, so a test can read off both halves of the cap: what the inset did to
-// the page, and what the claim did to the frame.
 func capProbe(seen *layout.Constraints) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		*seen = gtx.Constraints
@@ -20,10 +17,6 @@ func capProbe(seen *layout.Constraints) layout.Widget {
 	}
 }
 
-// The cap is both halves at once, over one height: the strip is the window's
-// drag band and the page starts below it. Either half missing is a window
-// that cannot be moved by its top edge, or a page under the platform's own
-// buttons.
 func TestCapTopClaimsTheStripAndInsetsThePage(t *testing.T) {
 	var seen layout.Constraints
 	gtx := bandGtx(400, 300)
@@ -40,9 +33,7 @@ func TestCapTopClaimsTheStripAndInsetsThePage(t *testing.T) {
 	}
 
 	moves := movesAt(t, gtx.Ops)
-	// With no window behind the test there are no control buttons to clear,
-	// so the strip is claimed from the leading edge — the headless case
-	// TestDragTopClaimsTheStripAndNothingBelow documents for the claim alone.
+	// With no window behind the test there are no control buttons to clear.
 	for _, p := range []image.Point{{X: 0, Y: 0}, {X: 200, Y: 16}, {X: 399, Y: 31}} {
 		if !moves(p.X, p.Y) {
 			t.Errorf("no window-move action at %v; the strip above the page is the band", p)
@@ -55,9 +46,6 @@ func TestCapTopClaimsTheStripAndInsetsThePage(t *testing.T) {
 	}
 }
 
-// No strip is no cap: the page is laid out in the context it was handed and
-// nothing is claimed over it. This is every platform but macOS, and macOS
-// itself until the window's first frame.
 func TestCapTopIsANoOpWithNoStrip(t *testing.T) {
 	var seen layout.Constraints
 	gtx := bandGtx(400, 300)
@@ -74,10 +62,6 @@ func TestCapTopIsANoOpWithNoStrip(t *testing.T) {
 	}
 }
 
-// The strip is measured from the live window, so it is 0 until the first
-// frame and moves afterwards. Both halves have to follow it, and follow it
-// together: a claim reading one number and an inset reading another is a band
-// that overlaps the page or a gap nothing claims.
 func TestCapTopReadsTheHeightEveryFrame(t *testing.T) {
 	strip := unit.Dp(0)
 	var seen layout.Constraints
@@ -103,15 +87,11 @@ func TestCapTopReadsTheHeightEveryFrame(t *testing.T) {
 	}
 }
 
-// The claim is recorded before the page, so a page that reaches back up into
-// the strip keeps its own presses there rather than handing them to the
-// window. The inset means no ordinary page does reach up; the order is what
-// holds when one does.
+// The inset means no ordinary page reaches up into the strip; the order is
+// what holds when one does.
 func TestCapTopClaimsBeforeThePage(t *testing.T) {
 	gtx := bandGtx(400, 300)
 	page := func(gtx layout.Context) layout.Dimensions {
-		// Back up over the strip the inset just pushed this page past, and
-		// take a control's worth of it.
 		defer op.Offset(image.Pt(0, -32)).Push(gtx.Ops).Pop()
 		var click widget.Clickable
 		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

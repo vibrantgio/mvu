@@ -6,74 +6,53 @@
 
 #include "chrome_darwin.h"
 
-// The three buttons, in the one order every walk over them uses.
 static const NSWindowButton vgio_desktop_buttons[] = {
 	NSWindowCloseButton,
 	NSWindowMiniaturizeButton,
 	NSWindowZoomButton,
 };
 
-// The top inset as the main thread last measured it. It is a measurement of
-// the native window that layout reads, and no state: no message, model or
-// file holds it, and a new measurement replaces it. AppKit lets only the
-// main thread read the geometry, and layout reads the value on the window's
-// goroutine while the main thread waits in Gio's frame handoff, where a
-// dispatch_sync would deadlock. So the main thread writes the value here and
-// layout reads it, and the atomic is the handoff between the two threads.
+// It is a measurement and no state: a new measurement replaces it. AppKit
+// lets only the main thread read the geometry, and layout reads the value on
+// the window's goroutine while the main thread waits in Gio's frame handoff,
+// where a dispatch_sync would deadlock. The atomic is the handoff between
+// the two threads.
 static _Atomic double vgio_desktop_inset = 0;
 
-// The horizontal companion to vgio_desktop_inset, cached and read on the same
-// terms and for the same reason.
+// Cached and read on the same terms as vgio_desktop_inset.
 static _Atomic double vgio_desktop_leading = 0;
 
-// The requested centre line for the window buttons, in points below the top of
-// the window frame; 0 asks for the system's own placement. Written from any
-// thread, read on the main thread by the re-assertion.
+// 0 asks for the system's own placement. Written from any thread, read on
+// the main thread by the re-assertion.
 static _Atomic double vgio_desktop_center = 0;
 
-// The requested leading edge for the buttons as a group, in points in from
-// the leading edge of the window frame; 0 asks for the system's own x.
-// Written from any thread, read on the main thread by the re-assertion.
+// 0 asks for the system's own x. Written from any thread, read on the main
+// thread by the re-assertion.
 static _Atomic double vgio_desktop_lead = 0;
 
-// Whether the buttons currently stand where a request put them. Main thread
-// only. It exists so that dropping a request restores the system placement
-// exactly once, and so that nothing is touched at all in the overwhelmingly
-// common case of a window that never asked.
+// Main thread only. It exists so that dropping a request restores the
+// system placement exactly once, and so that nothing is touched for a window
+// that never asked.
 static bool vgio_desktop_placed = false;
 
-// The horizontal counterpart of vgio_desktop_placed, and the record that
-// makes its restore exact. The vertical restore recomputes the system's own
-// centring from the strip and the button height; the x positions have no
-// such formula — they are AppKit's to choose — so the first horizontal move
-// records them, per button in its superview's space plus the group's leading
-// edge in window coordinates, and both the move and the restore are stated
-// against that record: absolute, idempotent, exactly reversible. Main thread
-// only.
+// The x positions have no formula: they are AppKit's to choose. So the
+// first horizontal move records them, and both the move and the restore are
+// stated against that record. Main thread only.
 static bool vgio_desktop_moved_x = false;
 static double vgio_desktop_home_x[3];
 static double vgio_desktop_home_lead = 0;
 
-// The subscriptions on the window itself, and the window they are on.
-//
-// The resize subscription runs on the main thread. It moves the buttons and
-// measures the insets, which AppKit lets only the main thread do. When the
-// insets change, it also asks the view to draw again; that request stays on
-// the main thread by choice, and the architecture check lists it as open.
-//
-// The resize one exists because AppKit re-lays the title-bar container on
-// every size change, which undoes a placement, and Gio's configuration
-// notification does not fire for a user drag of the window's corner — so the
-// placement subscribes to the window's own resize notification and re-applies
-// there. The close one exists because Gio's destroy event is otherwise
+// AppKit lets only the main thread move the buttons and measure the insets.
+// AppKit re-lays the title-bar container on every size change, which undoes
+// a placement, and Gio's configuration notification does not fire for a
+// user drag of the window's corner. Gio's destroy event is otherwise
 // unreachable; vgio_desktop_release_view says why.
 static id vgio_desktop_resize_token = nil;
 static id vgio_desktop_close_token = nil;
 static __weak NSWindow *vgio_desktop_observed = nil;
 
-// The application's window: its first titled window. The full-size-content
-// treatment keeps NSWindowStyleMaskTitled on macOS, so the treated window is
-// still found by this test.
+// The full-size-content treatment keeps NSWindowStyleMaskTitled on macOS,
+// so the treated window is still found by this test.
 static NSWindow *vgio_desktop_window(void) {
 	for (NSWindow *w in [NSApp windows]) {
 		if ([w styleMask] & NSWindowStyleMaskTitled) {
@@ -85,22 +64,14 @@ static NSWindow *vgio_desktop_window(void) {
 
 static void vgio_desktop_reassert_main(void);
 
-// Makes Gio's destroy event reachable for a window that is closing.
-//
-// Gio raises that event from its view's dealloc alone, and nothing else
-// deallocates the view: the window holds it as its content view, and the
-// window object survives its own close. Measured on macOS 26: a window
-// closed within the first ~100 ms of its first frame is deallocated by its
-// own close and the event does arrive, and from ~200 ms on the closed window
-// is still alive, still addressable and still holding the view a second
-// later — so the view lives, dealloc never runs, and the run stays in its
-// event loop with no window on screen. Handing the window a content view of
-// its own drops the reference, the view is deallocated, and the run ends
-// with the destroy event.
-//
-// It runs a turn after the notification, because the notification is sent
-// before the close and AppKit finishes that with the view hierarchy it
-// started with.
+// Gio raises its destroy event from its view's dealloc alone, and the
+// window object survives its own close and holds the view. Measured on
+// macOS 26: a window closed within the first ~100 ms of its first frame is
+// deallocated by its own close, and from ~200 ms on the closed window still
+// holds the view a second later, so the run stays in its event loop with no
+// window on screen. It runs a turn after the notification, because the
+// notification is sent before the close and AppKit finishes that with the
+// view hierarchy it started with.
 static void vgio_desktop_release_view(NSWindow *w) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if ([w contentView] == nil) {
@@ -110,13 +81,9 @@ static void vgio_desktop_release_view(NSWindow *w) {
 	});
 }
 
-// Subscribes to the window's own notifications, on the main thread, and
-// moves the subscriptions to another window when the application's window
-// turns out to be a different one. Both halves of the chrome's window-level
-// state hang here, and so does the close, which is why the subscription is
-// its own step rather than part of the re-assertion: a close asked for from
-// the loop must subscribe without re-showing buttons the caller never asked
-// to see.
+// The subscription is its own step rather than part of the re-assertion: a
+// close asked for from the loop must subscribe without re-showing buttons
+// the caller never asked to see.
 static void vgio_desktop_observe(NSWindow *w) {
 	if (vgio_desktop_observed == w) {
 		return;
@@ -145,28 +112,17 @@ static void vgio_desktop_observe(NSWindow *w) {
 			vgio_desktop_release_view((NSWindow *)[n object]);
 		}];
 	vgio_desktop_observed = w;
-	// A different window means the recorded x positions belong to a window
-	// that is gone; the next horizontal move re-records them from the new
-	// window's own geometry.
+	// The recorded x positions belong to a window that is gone.
 	vgio_desktop_moved_x = false;
 }
 
-// Places the buttons where the last request asked for them, on the main
-// thread, and answers whether a request is in force. strip is the measured
-// height of the native title-bar strip.
-//
-// The placement is absolute, never incremental: each application recomputes
-// every frame from the window's own metrics, so applying it twice with no
-// reconfigure in between lands on exactly the same geometry, and dropping the
-// request restores what AppKit itself would have drawn.
-//
-// The buttons are moved inside their own superview, and that superview and the
-// container above it are grown downwards to hold them, because a view only
-// hit-tests points inside its own bounds: a button hanging below its
-// container's edge would still draw and would no longer be clickable. Growing
-// the container does not take the enlarged band away from the application —
-// the container's own views are transparent here and decline the hit — and it
-// does not change what the window reports as its content layout rect.
+// The placement is absolute, never incremental: applying it twice lands on
+// the same geometry, and dropping the request restores what AppKit itself
+// would have drawn. The superview and its container grow downwards because
+// a view only hit-tests points inside its own bounds: a button below its
+// container's edge would still draw and would no longer be clickable. The
+// container's own views are transparent here and decline the hit, and the
+// content layout rect does not change.
 static bool vgio_desktop_place_main(NSWindow *w, double strip) {
 	double center = atomic_load(&vgio_desktop_center);
 	double lead = atomic_load(&vgio_desktop_lead);
@@ -184,9 +140,6 @@ static bool vgio_desktop_place_main(NSWindow *w, double strip) {
 		return false;
 	}
 
-	// Where the top edge of a button goes, in points below the top of the
-	// window frame: from the requested centre line, or centred in the strip
-	// the way the system centres it.
 	double top = (strip - button) / 2;
 	if (center > 0) {
 		top = center - button / 2;
@@ -208,12 +161,9 @@ static bool vgio_desktop_place_main(NSWindow *w, double strip) {
 	b.size.height = height;
 	[bar setFrame:b];
 
-	// The first horizontal move records where AppKit itself had the buttons —
-	// they stand untouched on that axis until a move happens, so the record is
-	// the system's own geometry. No sideways growth is needed to keep them
-	// hit-testing: the title-bar views span the window's whole width, so a
-	// button stays inside its container's bounds wherever a sane leading edge
-	// puts it, where the vertical move really can push one below the edge.
+	// The buttons stand untouched on x until a move happens, so the record is
+	// the system's own geometry. The title-bar views span the window's whole
+	// width, so no sideways growth is needed to keep the buttons hit-testing.
 	if (lead > 0 && !vgio_desktop_moved_x) {
 		bool have = false;
 		for (size_t i = 0; i < sizeof(vgio_desktop_buttons) / sizeof(vgio_desktop_buttons[0]); i++) {
@@ -239,11 +189,8 @@ static bool vgio_desktop_place_main(NSWindow *w, double strip) {
 		// The superview's y grows upwards from its own bottom edge, and its
 		// top edge is pinned to the window's.
 		f.origin.y = height - top - NSHeight(f);
-		// Each button shifts by the same delta, so the group keeps AppKit's
-		// own spacing; the delta is a difference of window-frame x positions,
-		// which a translation-only view hierarchy keeps equal to a superview-
-		// space delta. With the request dropped, the recorded x is put back
-		// verbatim.
+		// A translation-only view hierarchy keeps a difference of window-frame x
+		// positions equal to a superview-space delta.
 		if (lead > 0) {
 			f.origin.x = vgio_desktop_home_x[i] + (lead - vgio_desktop_home_lead);
 		} else if (vgio_desktop_moved_x) {
@@ -270,25 +217,19 @@ static void vgio_desktop_reassert_main(void) {
 	[[w standardWindowButton:NSWindowMiniaturizeButton] setHidden:NO];
 	[[w standardWindowButton:NSWindowZoomButton] setHidden:NO];
 
-	// The strip AppKit reserves for itself. It is measured before the buttons
-	// are placed and is unaffected by placing them: moving views inside the
-	// title bar does not change what the window calls its content layout rect.
+	// Moving views inside the title bar does not change what the window calls
+	// its content layout rect.
 	double strip = NSHeight([w frame]) - NSHeight([w contentLayoutRect]);
 	bool placed = vgio_desktop_place_main(w, strip);
 
 	// With the buttons placed by a caller, the row is the caller's and there
-	// is nothing above its content left to pad for; without one, the strip
-	// stands where AppKit put it.
+	// is nothing above its content left to pad for.
 	double inset = placed ? 0 : strip;
 
-	// The buttons' frames are in their superview's coordinate space — the
-	// title-bar view, not the content view — so they cannot be compared with
-	// a content-relative measurement as they stand. convertRect:toView:nil
-	// puts each one into the window's own base coordinates, and subtracting
-	// the content layout rect's origin restates it in the space the content
-	// is laid out in. Under the full-size-content treatment that origin is
-	// zero and the subtraction changes nothing; it is written out anyway so
-	// the value stays correct if the window ever stops spanning its frame.
+	// The buttons' frames are in the title-bar view's space, not the content
+	// view's. Under the full-size-content treatment the content layout rect's
+	// origin is zero; the subtraction keeps the value correct if the window
+	// ever stops spanning its frame.
 	double leading = 0;
 	for (size_t i = 0; i < sizeof(vgio_desktop_buttons) / sizeof(vgio_desktop_buttons[0]); i++) {
 		NSView *b = [w standardWindowButton:vgio_desktop_buttons[i]];
@@ -311,10 +252,9 @@ static void vgio_desktop_reassert_main(void) {
 	double prev = atomic_exchange(&vgio_desktop_inset, inset);
 	if (prev != inset || prevLeading != leading) {
 		// The frame that triggered this re-assertion laid out with the old
-		// inset, so the window must draw again to read the new one. This is
-		// the view's own redraw, which Gio's macOS driver also asks for, and
-		// it takes no Gio lock. Gio's Invalidate takes the window's lock, and
-		// on the main thread that lock can deadlock.
+		// inset, so the window must draw again to read the new one. Gio's
+		// Invalidate takes the window's lock, and on the main thread that lock
+		// can deadlock.
 		[[w contentView] setNeedsDisplay:YES];
 	}
 }
@@ -322,8 +262,8 @@ static void vgio_desktop_reassert_main(void) {
 void vgio_desktop_reassert(void) {
 	if (NSApp == nil) {
 		// No NSApplication: a test binary, or a notification fired before
-		// app.Main. Nothing to assert against, and dispatching to a main
-		// queue nobody drains would wedge the caller.
+		// app.Main. Dispatching to a main queue nobody drains would wedge the
+		// caller.
 		return;
 	}
 	if ([NSThread isMainThread]) {
@@ -341,7 +281,7 @@ static void vgio_desktop_close_main(void) {
 	if (w == nil) {
 		return;
 	}
-	// The subscription before the close, so the notification this close
+	// The subscription comes before the close, so the notification this close
 	// sends is the one that reaches vgio_desktop_release_view.
 	vgio_desktop_observe(w);
 	[w close];
@@ -363,9 +303,8 @@ void vgio_desktop_close(void) {
 void vgio_desktop_place_buttons(double leading, double center) {
 	atomic_store(&vgio_desktop_lead, leading);
 	atomic_store(&vgio_desktop_center, center);
-	// The request only becomes geometry under the re-assertion, which is the
-	// same path a reconfigure takes; asking for one now applies it at once
-	// without a second code path that could drift from the first.
+	// Asking for a re-assertion applies the request at once without a second
+	// code path that could drift from the first.
 	vgio_desktop_reassert();
 }
 

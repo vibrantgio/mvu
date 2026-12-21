@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-// Away from macOS a download answers that nothing is in the cloud, at
-// once: there is no platform here to ask, so a caller that showed a
-// waiting state gets the message that takes it down on the very next turn
-// of the loop rather than after a wait that could never end.
 func TestADownloadOffMacOSSaysNothingIsInTheCloud(t *testing.T) {
 	answered := make(chan Downloaded, 1)
 	go func() { answered <- download("/some/file.md", time.Second, time.Minute) }()

@@ -15,24 +15,19 @@ import (
 	"github.com/vibrantgio/mvu/desktop"
 )
 
-// The iCloud Drive folder every Mac signed into iCloud has. A machine
-// without it cannot answer anything about downloads, and the test says so
-// rather than passing on nothing.
+// A machine without this folder cannot answer anything about downloads, and
+// the test says so rather than passing on nothing.
 const cloudDocs = "Library/Mobile Documents/com~apple~CloudDocs"
 
-// uploadWait is how long the test waits for the file it wrote to reach the
-// cloud. Eviction refuses until the upload has happened — measured on this
-// machine, a file is evictable a few seconds after it is written — and the
-// test retries rather than sleeping a fixed guess.
+// Eviction refuses until the upload has happened. Measured on this machine,
+// a file is evictable a few seconds after it is written.
 const uploadWait = 2 * time.Minute
 
-// downloadWait bounds the download itself. A small file measured 450 ms
-// from the ask to being current, so a minute is a failure rather than a
-// slow machine.
+// A minute is far beyond the time a small file takes to become current, so
+// it is a failure rather than a slow machine.
 const downloadWait = 1 * time.Minute
 
-// runDownload subscribes the command the way the loop does and answers the
-// one message it emits.
+// It subscribes the command the way the loop does.
 func runDownload(t *testing.T, path string) desktop.Downloaded {
 	t.Helper()
 	msgs := make(chan mvu.Message, 1)
@@ -60,12 +55,9 @@ func runDownload(t *testing.T, path string) desktop.Downloaded {
 	}
 }
 
-// TestADownloadFetchesAnEvictedFile is the whole bridge against the real
-// service: a file written into iCloud Drive, evicted so the machine holds
-// no contents for it, asked for, and read back. Every piece of it has to be
-// here — the folder, brctl, and a file the service accepts and then lets go
-// of — and the test says which one is missing rather than passing without
-// it.
+// Every piece has to be here, the folder, brctl, and a file the service
+// accepts and then lets go of, and the test says which one is missing
+// rather than passing without it.
 func TestADownloadFetchesAnEvictedFile(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -91,8 +83,7 @@ func TestADownloadFetchesAnEvictedFile(t *testing.T) {
 		t.Fatalf("writing the note: %v", err)
 	}
 
-	// Eviction refuses until the service has the file, so the ask is
-	// repeated until it is taken or the wait runs out.
+	// Eviction refuses until the service has the file.
 	var out []byte
 	deadline := time.Now().Add(uploadWait)
 	for {
@@ -126,10 +117,6 @@ func TestADownloadFetchesAnEvictedFile(t *testing.T) {
 	}
 }
 
-// TestADownloadOfAFileOutsideTheCloudIsRefused holds the other answer the
-// platform gives: a path no file provider knows is refused where it is
-// asked for, so a caller is told at once rather than watching a file
-// nothing is going to write.
 func TestADownloadOfAFileOutsideTheCloudIsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "local.md")
 	if err := os.WriteFile(path, []byte("on this disk and nowhere else\n"), 0o644); err != nil {

@@ -11,9 +11,8 @@ import (
 	"gioui.org/unit"
 )
 
-// movesAt replays a frame through the same hit test the window makes on a
-// press — asked what action stands at a point — so the tests measure the area
-// a band actually claimed rather than the ops it recorded.
+// The replay asks the same hit test the window makes on a press, so the tests
+// measure the area a band actually claimed rather than the ops it recorded.
 func movesAt(t *testing.T, ops *op.Ops) func(x, y int) bool {
 	t.Helper()
 	var r input.Router
@@ -41,10 +40,8 @@ func TestDragBandClaimsItsRectangle(t *testing.T) {
 	}
 }
 
-// A band asked for a run it has no room for records no area at all: a
-// degenerate one would be an invisible claim nothing could ever hit, and the
-// callers that compute a run from a width they may not have rely on being able
-// to hand it over as it comes out.
+// A degenerate area would be an invisible claim nothing could ever hit, and
+// callers hand over a run as it comes out of their own arithmetic.
 func TestDragBandClaimsNothingWithoutRoom(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -84,8 +81,6 @@ func TestDragRunIsAsDeepAsTheRow(t *testing.T) {
 	}
 }
 
-// The degenerate runs, which a row hands over as they come out of its own
-// arithmetic: a width it has nothing left for, and a row measured at nothing.
 func TestDragRunWithoutRoom(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -116,10 +111,7 @@ func TestDragTopClaimsTheStripAndNothingBelow(t *testing.T) {
 	DragTop(gtx, func() unit.Dp { return 32 })
 	moves := movesAt(t, gtx.Ops)
 
-	// With no window behind the test there are no control buttons to clear,
-	// so the strip is claimed from the leading edge — which is also what
-	// every platform that keeps its own decorations would get, if it had a
-	// strip to claim at all.
+	// With no window behind the test there are no control buttons to clear.
 	for _, p := range []image.Point{{X: 0, Y: 0}, {X: 200, Y: 16}, {X: 399, Y: 31}} {
 		if !moves(p.X, p.Y) {
 			t.Errorf("no window-move action at %v; the strip above the page is the band", p)
@@ -132,9 +124,6 @@ func TestDragTopClaimsTheStripAndNothingBelow(t *testing.T) {
 	}
 }
 
-// The strip's height is measured from the window, so it is 0 until the first
-// frame and moves afterwards. Nothing is claimed while it reports nothing, and
-// the claim follows it when it changes.
 func TestDragTopReadsTheHeightEveryFrame(t *testing.T) {
 	strip := unit.Dp(0)
 	height := func() unit.Dp { return strip }
@@ -153,9 +142,6 @@ func TestDragTopReadsTheHeightEveryFrame(t *testing.T) {
 	}
 }
 
-// The control buttons stand in the leading run of the very strip this band
-// claims, and a move action over them would fight them for the press. The run
-// they occupy is not the strip's to give away.
 func TestDragTopLeavesTheButtonsTheirRun(t *testing.T) {
 	gtx := bandGtx(400, 300)
 	got := dragTopRect(gtx, 79, 32)
