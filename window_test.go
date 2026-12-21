@@ -247,3 +247,25 @@ func TestViewEventsDeliversInOrderWhileSubscribed(t *testing.T) {
 		t.Fatalf("second event = %v (Valid()=%t); want the invalid detach event", got, got.Valid())
 	}
 }
+
+// Render's goroutine applies only the newest size that FixSize asked for,
+// once. The window's Option notifies the registrants, so the count of
+// notifications is the count of applied sizes.
+func TestFixSizeAppliesTheNewestRequestOnce(t *testing.T) {
+	w := NewWindow()
+	var applied int
+	w.OnConfigure(func() { applied++ })
+	w.FixSize(400, 80)
+	w.FixSize(400, 120)
+	if s := w.fixed.Load(); s == nil || s.height != 120 {
+		t.Fatalf("the held request is %v, want the newest, 400 × 120", s)
+	}
+	w.afterEvent()
+	w.afterEvent()
+	if applied != 1 {
+		t.Fatalf("two events applied %d sizes, want 1", applied)
+	}
+	if w.fixed.Load() != nil {
+		t.Fatal("the request stays after Render's goroutine applied it")
+	}
+}

@@ -295,6 +295,7 @@ func Loop[Model any](messages rx.Observable[Message],
 - `Messages() rx.Observable[Message]` exposes messages emitted by `MessageOp` during frames.
 - `Render(layers ...rx.Observable[layout.Widget]) rx.Subscription` drives the Gio event loop until the window is destroyed.
 - `Raise()` brings the window to the front of the application's windows. It never blocks.
+- `FixSize(width, height unit.Dp)` asks for a content of that size that the user does not resize. Layout may call it; the window's goroutine applies the newest request after the current event. It never blocks.
 
 ### `OneWindow`
 

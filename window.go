@@ -11,6 +11,7 @@ import (
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/unit"
 
 	"github.com/reactivego/rx"
 )
@@ -38,6 +39,15 @@ type Window struct {
 	// from any goroutine, and Render's goroutine performs it. Gio's Perform
 	// is safe only on the goroutine that reads the window's events.
 	raise atomic.Bool
+
+	// fixed is the newest size that FixSize asked for. Render's goroutine
+	// applies it, for the reason that raise gives.
+	fixed atomic.Pointer[fixedSize]
+}
+
+// fixedSize is the content size, in dp, that [Window.FixSize] asks for.
+type fixedSize struct {
+	width, height unit.Dp
 }
 
 // viewEventBuffer is the capacity of the per-window view-event channel. View
@@ -158,7 +168,8 @@ func (w *Window) Raise() {
 
 // afterEvent does, on Render's goroutine, the work that other goroutines
 // and the platform's main thread asked for: it records the frame that the
-// platform reported, and it performs a raise. It runs after each event.
+// platform reported, performs a raise and applies a fixed size. It runs
+// after each event.
 // After a frame event it runs once the frame is given to Gio.
 func (w *Window) afterEvent() {
 	if memory := w.frame.Load(); memory != nil {
@@ -167,6 +178,19 @@ func (w *Window) afterEvent() {
 	if w.raise.Swap(false) {
 		w.window.Perform(system.ActionRaise)
 	}
+	if s := w.fixed.Swap(nil); s != nil {
+		w.Option(app.Size(s.width, s.height), app.MinSize(s.width, s.height), app.MaxSize(s.width, s.height))
+	}
+}
+
+// FixSize asks that the window's content be width × height, and that the
+// user not resize the window. It never blocks. Layout may call it: the
+// goroutine of the window's [Window.Render] applies the newest request
+// after the current event, and the platform then gives the window a frame
+// at the new size. A request from another goroutine waits for the
+// window's next event.
+func (w *Window) FixSize(width, height unit.Dp) {
+	w.fixed.Store(&fixedSize{width: width, height: height})
 }
 
 func (w *Window) Messages() rx.Observable[Message] {
@@ -226,7 +250,7 @@ func (w *Window) forwardViewEvent(e app.ViewEvent) {
 		default:
 		}
 		select {
-		case <-w.viewEvents: // full: evict the oldest, then retry the send
+		case <-w.viewEvents:
 		default:
 		}
 	}
@@ -308,9 +332,7 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 				}
 			case app.ViewEvent:
 				// app.ViewEvent is an interface, so this arm matches every
-				// platform's concrete type. It is the one event class
-				// forwarded beyond the two above; all other events are
-				// dropped.
+				// platform's concrete type.
 				if w.endOnClose {
 					platformEndOnClose(e)
 				}
