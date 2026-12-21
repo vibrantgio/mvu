@@ -6,9 +6,7 @@ import (
 	"time"
 )
 
-// oneWindowProbe is a OneWindow whose run waits until the test closes the
-// window, and whose raise counts. No window opens: a Window with no run
-// loop has no native window.
+// No window opens: a Window with no run loop has no native window.
 type oneWindowProbe struct {
 	o *OneWindow
 
@@ -39,8 +37,7 @@ func newOneWindowProbe() *oneWindowProbe {
 	return p
 }
 
-// close ends the run of w, as the platform's close does, and waits until
-// the OneWindow has let it go.
+// As the platform's close does.
 func (p *oneWindowProbe) close(t *testing.T, w *Window) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -76,8 +73,6 @@ func (p *oneWindowProbe) counts() (started, raised int) {
 	return len(p.started), len(p.raised)
 }
 
-// The first Show opens one window, and a second Show brings that window to
-// the front and opens no other.
 func TestShowOpensOneWindowAndRaisesIt(t *testing.T) {
 	p := newOneWindowProbe()
 	if p.o.Window() != nil {
@@ -105,7 +100,6 @@ func TestShowOpensOneWindowAndRaisesIt(t *testing.T) {
 	}
 }
 
-// Two Shows before the first window draws open one window.
 func TestTwoShowsBeforeTheFirstFrameOpenOneWindow(t *testing.T) {
 	p := newOneWindowProbe()
 	var wg sync.WaitGroup
@@ -121,7 +115,6 @@ func TestTwoShowsBeforeTheFirstFrameOpenOneWindow(t *testing.T) {
 	}
 }
 
-// After the user closes the window, the next Show opens a new window.
 func TestShowAfterTheCloseOpensANewWindow(t *testing.T) {
 	p := newOneWindowProbe()
 	p.o.Show()
@@ -141,9 +134,6 @@ func TestShowAfterTheCloseOpensANewWindow(t *testing.T) {
 	}
 }
 
-// Two raises of a window whose run has not read an event do not race.
-// The run's goroutine performs the raise; a raise asks for it and waits
-// for nothing.
 func TestTwoRaisesOfAWindowDoNotRace(t *testing.T) {
 	w := NewWindow()
 	var wg sync.WaitGroup

@@ -16,35 +16,30 @@ import (
 	"gioui.org/unit"
 )
 
-// The scenario runs in a child process. A window needs app.Main on the
-// process's main goroutine, and app.Main never returns, so the child is
-// this binary run again with oneWindowChildEnv set.
+// A child process: a window needs app.Main on the process's main goroutine,
+// and app.Main never returns.
 const oneWindowChildEnv = "VGIO_MVU_ONE_WINDOW_CHILD"
 
-// oneWindowFrameEnv names the file the child's main window keeps its frame in.
 const oneWindowFrameEnv = "VGIO_MVU_ONE_WINDOW_FRAME"
 
-// What the child's exit statuses mean to the parent.
 const (
 	oneWindowChildPassed   = 0
 	oneWindowChildFailed   = 1
 	oneWindowChildNoWindow = 3 // no window drew in time; a Go panic exits 2
 )
 
-// How long the child waits for each step. A first frame needs a cold
-// process and a GPU surface; the rest is one main-queue turn each.
+// A first frame needs a cold process and a GPU surface; the rest is one
+// main-queue turn each.
 const (
 	oneWindowFirstFrame = 20 * time.Second
 	oneWindowStep       = 5 * time.Second
 )
 
-// The titles of the scenario's two windows.
 const (
 	oneWindowMain = "mvu one window test: main"
 	oneWindowOne  = "mvu one window test: settings"
 )
 
-// TestMain runs a child's scenario in the child, and the tests otherwise.
 func TestMain(m *testing.M) {
 	switch {
 	case os.Getenv(oneWindowChildEnv) != "":
@@ -57,16 +52,11 @@ func TestMain(m *testing.M) {
 	app.Main()
 }
 
-// oneWindowChild opens a main window, moves it and waits for the moved
-// frame in the frame file. Then it opens the OneWindow's window,
-// raises the main window, shows the OneWindow again, closes its window
-// and shows it once more. It reports through its exit status.
 func oneWindowChild() {
 	fail := func(format string, args ...any) {
 		fmt.Printf(format+"\n", args...)
 		os.Exit(oneWindowChildFailed)
 	}
-	// await polls cond until it holds or the step's time is over.
 	await := func(d time.Duration, cond func() bool) bool {
 		for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 			if cond() {
@@ -89,7 +79,7 @@ func oneWindowChild() {
 	}
 
 	// The platform's move notification alone brings the moved frame to the
-	// file: the window's goroutine records it, with no other input.
+	// file, with no other input.
 	memory := mainWin.frame.Load()
 	if !await(oneWindowStep, func() bool {
 		memory.mu.Lock()
@@ -170,9 +160,6 @@ func oneWindowChild() {
 	os.Exit(oneWindowChildPassed)
 }
 
-// A OneWindow opens one real window, brings it to the front on the second
-// Show, ends its run when the user closes it, and opens a new window on the
-// next Show.
 func TestOneWindowOnRealWindows(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		3*oneWindowFirstFrame+4*oneWindowStep+15*time.Second)

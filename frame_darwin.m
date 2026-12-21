@@ -4,21 +4,18 @@
 
 #include "frame_darwin.h"
 
-// The Go side of the watch (frame_darwin.go), declared the way the other
-// Objective-C in the organization declares its Go exports rather than through
-// the generated header.
+// Declared the way the other Objective-C in the organization declares its Go
+// exports, rather than through the generated header.
 extern void vgioFrameChanged(double x, double y, double width, double height);
 
-// The move-and-resize watch. One window at a time: an application that
-// remembers its frame has one window whose frame is worth remembering, and a
-// second call for a second window would need a second file to write it to.
+// One window at a time: an application that remembers its frame has one
+// window whose frame is worth remembering, and one file to write it to.
 static id vgio_frame_token_move = nil;
 static id vgio_frame_token_size = nil;
 static __weak NSWindow *vgio_frame_observed = nil;
 
-// The application's window: its first titled window, the same window the
-// chrome treatment finds, since the full-size-content treatment keeps
-// NSWindowStyleMaskTitled.
+// The first titled window is the window that the chrome treatment finds: the
+// full-size-content treatment keeps NSWindowStyleMaskTitled.
 static NSWindow *vgio_frame_window(void) {
 	for (NSWindow *w in [NSApp windows]) {
 		if ([w styleMask] & NSWindowStyleMaskTitled) {
@@ -28,10 +25,8 @@ static NSWindow *vgio_frame_window(void) {
 	return nil;
 }
 
-// The line every vertical conversion is measured from: the top of the primary
-// screen, in AppKit's own upward coordinates. AppKit puts the primary screen's
-// origin at zero, so this is simply its height, and both conversions below are
-// the same subtraction read in opposite directions.
+// AppKit puts the primary screen's origin at zero, so its height is the top
+// that both vertical conversions measure from.
 static double vgio_frame_top(void) {
 	NSScreen *primary = [[NSScreen screens] firstObject];
 	if (primary == nil) {
@@ -54,9 +49,8 @@ int vgio_frame_displays(VgioFrame *out, int max) {
 		count = room;
 	}
 	for (uint32_t i = 0; i < count; i++) {
-		// Quartz already states display bounds from the top-left of the main
-		// display with y downwards, in points — the space mvu.Frame uses — so
-		// nothing here needs converting.
+		// Quartz states display bounds from the top-left of the main display, y
+		// downwards, in points: no conversion.
 		CGRect b = CGDisplayBounds(ids[i]);
 		out[i].x = b.origin.x;
 		out[i].y = b.origin.y;
@@ -77,8 +71,7 @@ void vgio_frame_set(double x, double y, double width, double height) {
 	[w setFrame:f display:NO];
 }
 
-// Hands the window's current frame to the Go side, converted out of AppKit's
-// upward coordinates. Main thread only, which is where every caller is.
+// Main thread only, which is where every caller is.
 static void vgio_frame_report(NSWindow *w) {
 	NSRect f = [w frame];
 	vgioFrameChanged(NSMinX(f), vgio_frame_top() - NSMaxY(f), NSWidth(f), NSHeight(f));
@@ -95,10 +88,9 @@ void vgio_frame_observe(void) {
 			[center removeObserver:vgio_frame_token_move];
 			[center removeObserver:vgio_frame_token_size];
 		}
-		// Both notifications, because neither implies the other: a drag of the
-		// title bar moves without resizing, a drag of the bottom-right corner
-		// resizes without moving, and a drag of the top-left does both. Gio's
-		// own configuration notification fires for neither.
+		// Both notifications: a drag of the title bar moves without resizing, a drag
+		// of the bottom-right corner resizes without moving. Gio's own configuration
+		// notification fires for neither.
 		vgio_frame_token_move = [center
 			addObserverForName:NSWindowDidMoveNotification
 			            object:w
@@ -115,7 +107,6 @@ void vgio_frame_observe(void) {
 			}];
 		vgio_frame_observed = w;
 	}
-	// The frame the window opens with, which the Go side keeps as the baseline
-	// it writes nothing for.
+	// The baseline, for which the Go side writes nothing.
 	vgio_frame_report(w);
 }

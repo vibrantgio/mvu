@@ -11,15 +11,10 @@ import (
 	"github.com/reactivego/rx"
 )
 
-// The tests below exercise the Option/OnConfigure seam directly: Render's
-// FrameEvent arm calls notifyFirstFrame, so testing that method tests the
-// first-frame hook without driving a real OS window. app.Window.Option is safe
-// headless — with no driver it only records the options — so a real NewWindow
-// backs every test.
+// Render's FrameEvent arm calls notifyFirstFrame, so these tests call it in
+// place of a real OS window. app.Window.Option is safe headless: with no
+// driver it only records the options.
 
-// TestOptionNotifiesRegistrantsInOrder asserts that Window.Option forwards and
-// then runs every registered func, in registration order, once per call — and
-// that registration alone does not fire before the first frame.
 func TestOptionNotifiesRegistrantsInOrder(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 
@@ -45,10 +40,6 @@ func TestOptionNotifiesRegistrantsInOrder(t *testing.T) {
 	}
 }
 
-// TestFirstFrameNotifiesExactlyOnce asserts the first-frame hook that Render's
-// FrameEvent arm invokes: registrants fire once on the first frame — covering
-// construction-time options applied before anyone could register a handler — and never
-// again from that path, while later Option calls still notify.
 func TestFirstFrameNotifiesExactlyOnce(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 
@@ -72,9 +63,6 @@ func TestFirstFrameNotifiesExactlyOnce(t *testing.T) {
 	}
 }
 
-// TestLateRegistrationFiresImmediately asserts that a func registered after
-// the first frame has already been delivered runs once at registration, so a
-// late registrant never misses the initial configuration.
 func TestLateRegistrationFiresImmediately(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 	w.notifyFirstFrame()
@@ -91,8 +79,6 @@ func TestLateRegistrationFiresImmediately(t *testing.T) {
 	}
 }
 
-// TestRawHandleBypassesNotification pins the meaning of Window(): the raw
-// handle stays reachable, but options applied through it do not notify.
 func TestRawHandleBypassesNotification(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 
@@ -110,10 +96,6 @@ func TestRawHandleBypassesNotification(t *testing.T) {
 	}
 }
 
-// TestRegistrantMayRegisterDuringNotification asserts a registrant can itself
-// call OnConfigure while being notified — the registrant snapshot is taken
-// before any func runs, so the notification neither deadlocks nor mutates the
-// slice it is iterating.
 func TestRegistrantMayRegisterDuringNotification(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 
@@ -137,14 +119,10 @@ func TestRegistrantMayRegisterDuringNotification(t *testing.T) {
 	}
 }
 
-// The tests below exercise the ViewEvents seam: Render's app.ViewEvent arm
-// calls forwardViewEvent, so driving that method drives the delivery contract
-// without a real OS window. The events fed in come from makeViewEvent in the
-// per-platform viewevent_*_test.go files — app.ViewEvent's unexported method
-// admits only gioui.org/app's own types, and each platform's build compiles
-// only its own concrete type. The seam itself is platform-agnostic.
+// Render's app.ViewEvent arm calls forwardViewEvent, so these tests call it
+// in place of a real OS window, with events from makeViewEvent in the
+// viewevent_*_test.go files.
 
-// collectViewEvents subscribes w.ViewEvents() and returns a snapshot func.
 func collectViewEvents(t *testing.T, w *Window) (func() []app.ViewEvent, rx.Subscription) {
 	t.Helper()
 	var mu sync.Mutex
@@ -164,7 +142,6 @@ func collectViewEvents(t *testing.T, w *Window) (func() []app.ViewEvent, rx.Subs
 	return snapshot, sub
 }
 
-// awaitViewEvents polls snapshot until cond holds or the timeout expires.
 func awaitViewEvents(t *testing.T, snapshot func() []app.ViewEvent, cond func([]app.ViewEvent) bool) []app.ViewEvent {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -178,12 +155,6 @@ func awaitViewEvents(t *testing.T, snapshot func() []app.ViewEvent, cond func([]
 	return nil
 }
 
-// TestViewEventsBuffersInitialEventForLateSubscriber pins the crux of the
-// delivery contract: the platform delivers the first view event before the
-// first frame — before application code has typically subscribed — and it
-// must not be lost. The buffered channel is the replay: an event forwarded
-// with no subscriber waits in the buffer and reaches the subscriber that
-// attaches later.
 func TestViewEventsBuffersInitialEventForLateSubscriber(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 	initial := makeViewEvent(0x1)
@@ -199,12 +170,6 @@ func TestViewEventsBuffersInitialEventForLateSubscriber(t *testing.T) {
 	}
 }
 
-// TestViewEventsKeepsLatestOnOverflow pins the eviction policy: when the
-// buffer is full and nothing is subscribed, the OLDEST event is dropped for
-// the new one — never the reverse. Gio retains a view event's handles only
-// until the next view event, so under overflow the stale events are the
-// expendable ones and the latest must survive; drop-newest would hand a
-// subscriber a dead handle and lose the live one.
 func TestViewEventsKeepsLatestOnOverflow(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 	capacity := cap(w.viewEvents)
@@ -226,16 +191,13 @@ func TestViewEventsKeepsLatestOnOverflow(t *testing.T) {
 	}
 }
 
-// TestViewEventsDeliversInOrderWhileSubscribed asserts plain in-order flow
-// when a subscriber is attached before events arrive — the ordinary case once
-// an application subscribes ahead of starting Render.
 func TestViewEventsDeliversInOrderWhileSubscribed(t *testing.T) {
 	w := NewWindow(app.Title("seam"))
 	snapshot, sub := collectViewEvents(t, w)
 	defer sub.Unsubscribe()
 
 	attach := makeViewEvent(0x1)
-	detach := invalidViewEvent() // the invalid event is a real event
+	detach := invalidViewEvent()
 	w.forwardViewEvent(attach)
 	w.forwardViewEvent(detach)
 
@@ -248,9 +210,8 @@ func TestViewEventsDeliversInOrderWhileSubscribed(t *testing.T) {
 	}
 }
 
-// Render's goroutine applies only the newest size that FixSize asked for,
-// once. The window's Option notifies the registrants, so the count of
-// notifications is the count of applied sizes.
+// The window's Option notifies the registrants, so the count of notifications
+// is the count of applied sizes.
 func TestFixSizeAppliesTheNewestRequestOnce(t *testing.T) {
 	w := NewWindow()
 	var applied int

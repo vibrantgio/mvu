@@ -8,6 +8,10 @@ import (
 
 type Message = any
 
+// Add it to the frame's gtx.Ops. An Add to any other op.Ops, such as a cached
+// recording's, drops the message silently. A platform callback outside a frame
+// sends its message on a channel of its own, wrapped in rx.Recv and merged
+// into [Loop]'s messages.
 type MessageOp struct{ Message }
 
 var (

@@ -11,11 +11,8 @@ import (
 	"github.com/reactivego/rx"
 )
 
-// Add is the test message: it adds N to the int model.
 type Add struct{ N int }
 
-// collect subscribes models and returns a snapshot function plus the
-// subscription.
 func collect(models rx.Observable[int]) (func() []int, rx.Subscription) {
 	var mu sync.Mutex
 	var seen []int
@@ -34,7 +31,6 @@ func collect(models rx.Observable[int]) (func() []int, rx.Subscription) {
 	return snapshot, sub
 }
 
-// await polls snapshot until cond holds or the timeout expires.
 func await(t *testing.T, snapshot func() []int, cond func([]int) bool) []int {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -50,8 +46,6 @@ func await(t *testing.T, snapshot func() []int, cond func([]int) bool) []int {
 
 func last(seen []int) int { return seen[len(seen)-1] }
 
-// TestLoopEmitsSeedFirst asserts the models observable starts with the seed
-// before any message arrives.
 func TestLoopEmitsSeedFirst(t *testing.T) {
 	in := make(chan Message, 1)
 	update := func(m int, msg Message) (int, Command) { return m, DoNothing() }
@@ -68,8 +62,6 @@ func TestLoopEmitsSeedFirst(t *testing.T) {
 	}
 }
 
-// TestLoopReducesExternalMessages asserts messages from the input observable
-// flow through update.
 func TestLoopReducesExternalMessages(t *testing.T) {
 	in := make(chan Message, 8)
 	update := func(m int, msg Message) (int, Command) {
@@ -94,8 +86,6 @@ func TestLoopReducesExternalMessages(t *testing.T) {
 	}
 }
 
-// TestLoopRunsInitialCommand asserts the initial command's message feeds back
-// into update without any external message.
 func TestLoopRunsInitialCommand(t *testing.T) {
 	in := make(chan Message, 1)
 	update := func(m int, msg Message) (int, Command) {
@@ -115,9 +105,7 @@ func TestLoopRunsInitialCommand(t *testing.T) {
 	await(t, snapshot, func(seen []int) bool { return len(seen) > 0 && last(seen) == 7 })
 }
 
-// TestLoopFeedsBackUpdateCommands asserts a command returned by update emits
-// messages that reach update again (the chain 1 → 10 → 100 terminates when
-// update stops returning commands).
+// The chain 1 → 10 → 100 ends when update stops returning commands.
 func TestLoopFeedsBackUpdateCommands(t *testing.T) {
 	in := make(chan Message, 1)
 	update := func(m int, msg Message) (int, Command) {
@@ -144,8 +132,6 @@ func TestLoopFeedsBackUpdateCommands(t *testing.T) {
 	await(t, snapshot, func(seen []int) bool { return len(seen) > 0 && last(seen) == 111 })
 }
 
-// TestLoopSurvivesCommandError asserts a failing command is contained: the
-// loop keeps reducing messages that arrive afterwards.
 func TestLoopSurvivesCommandError(t *testing.T) {
 	in := make(chan Message, 8)
 	update := func(m int, msg Message) (int, Command) {
@@ -167,14 +153,10 @@ func TestLoopSurvivesCommandError(t *testing.T) {
 	await(t, snapshot, func(seen []int) bool { return len(seen) > 0 && last(seen) == 5 })
 }
 
-// TestLoopSubscribesMessagesExactlyOnce counts the cold subscriptions Loop
-// makes to its messages input: the internal Publish().AutoConnect(2) — models
-// and commands — must connect exactly once, subscribing the merged message
-// sources exactly once. Both drifts are silent: too high never connects, so
-// the count stays 0 and the await below times out with no message reduced; too
-// low connects early or double-subscribes, and the count leaves 1. A new
-// subscriber path inside Loop must keep this test passing rather than adjust
-// the expected count.
+// Loop's Publish().AutoConnect(2), models and commands, must subscribe the
+// messages exactly once. Too high never connects, and the await times out;
+// too low double-subscribes. A new subscriber path inside Loop keeps this test
+// passing; it does not change the expected count.
 func TestLoopSubscribesMessagesExactlyOnce(t *testing.T) {
 	in := make(chan Message, 8)
 	var subscriptions atomic.Int32

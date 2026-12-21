@@ -8,7 +8,8 @@ import (
 
 const should_trace = true
 
-// Command is a side effect as an observable of the messages it emits.
+// One command may stream many messages, so a long-running source is a single
+// command, not a goroutine.
 type Command struct{ rx.Observable[Message] }
 
 func (cmd Command) Trace(name string) Command {

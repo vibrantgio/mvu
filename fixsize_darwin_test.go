@@ -21,13 +21,8 @@ import (
 	"github.com/reactivego/rx"
 )
 
-// fixSizeChildEnv routes this binary, run again, to the FixSize scenario.
 const fixSizeChildEnv = "VGIO_MVU_FIX_SIZE_CHILD"
 
-// fixSizeChild opens a window whose layout asks for the size in each value
-// of its layer: first the size it opens at, then a larger size and then a
-// smaller one. The window's
-// content must take each size. It reports through its exit status.
 func fixSizeChild() {
 	fail := func(format string, args ...any) {
 		fmt.Printf(format+"\n", args...)
@@ -46,8 +41,6 @@ func fixSizeChild() {
 	wants := make(chan image.Point, 1)
 	var width, height, frames atomic.Int32
 	layer := rx.Map(rx.Recv(wants), func(want image.Point) layout.Widget {
-		// Each request makes Gio draw a frame again, so the layout asks
-		// once for each value.
 		asked := false
 		return func(gtx layout.Context) layout.Dimensions {
 			if !asked {
@@ -60,7 +53,6 @@ func fixSizeChild() {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}
 	})
-	// Render draws a blank frame until the layer gives its first value.
 	wants <- image.Point{X: 200, Y: 120}
 	go w.Render(layer).Wait()
 	if !await(oneWindowFirstFrame, func() bool { return frames.Load() > 0 }) {
@@ -81,8 +73,6 @@ func fixSizeChild() {
 	os.Exit(oneWindowChildPassed)
 }
 
-// A real window takes the size that its layout asks for with FixSize: a
-// larger size, and then a smaller one.
 func TestFixSizeGrowsAndShrinksARealWindow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		oneWindowFirstFrame+2*oneWindowStep+15*time.Second)

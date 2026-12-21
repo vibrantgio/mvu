@@ -8,33 +8,20 @@ import (
 	"github.com/reactivego/rx"
 )
 
-// Loop is the MVU message/command loop, independent of any window: init
-// produces the seed model and initial command, and update is scanned over
-// messages merged with the messages emitted by the commands update returns,
-// so long-running commands (streams, sequences) feed back into the loop.
-// init is called once, when Loop is; its command runs as soon as the runner
-// starts.
+// init is called once, when Loop is; its command runs when the runner starts.
+// The scan connects, and messages start to drain, when the first consumer
+// subscribes.
 //
-// The returned models observable is a replay-latest multicast: it carries the
-// current model — the seed until the first message, the newest model after
-// that — and hands it to every subscriber the moment it attaches, however late
-// and however many. That is what a consumer subscribing outside application
-// start-up needs: a consumer that flattens an observable of observables
-// re-subscribes whatever it combines the inner one with every time the outer
-// one emits, and a stream without replay leaves such a re-subscriber with no
-// value until the next message. No consumer count is involved.
+// Models replays the current model to each subscriber, however late: a
+// consumer that flattens an observable of observables subscribes again on
+// each outer emission. Do not wrap models in a Publish().AutoConnect(N): a
+// count too low leaves later consumers with no model, and a count too high
+// never connects, so the window stops painting and nothing logs it.
 //
-// It conflates: a consumer that falls behind converges on the newest model
-// rather than receiving every intermediate one, and never blocks the loop. A
-// model is state, so the newest one is the whole answer; a fact whose every
-// occurrence is load-bearing belongs in a message, not in the model stream.
+// Models conflates. A fact whose every occurrence matters belongs in a
+// message, not in the model stream.
 //
-// The scan connects — and messages start draining — when the first consumer
-// subscribes, and disconnects when the last one leaves.
-//
-// The returned runner executes commands until unsubscribed. A command error
-// is reported and terminates that command only, never the loop. Callers stop
-// the loop with:
+// Stop the loop with:
 //
 //	defer func() { runner.Unsubscribe(); runner.Wait() }()
 func Loop[Model any](
@@ -67,13 +54,8 @@ func Loop[Model any](
 	return models, runner
 }
 
-// Run drives a window with the MVU loop: models scanned by Loop are mapped
-// through view onto a layer stacked in front of layers, and Run blocks until
-// the window is destroyed.
-//
-// Run renders on the raw mvu Window and view receives only the Model. An
-// application whose layers need more than the Model composes [Loop] with its
-// own rendering instead.
+// Run blocks until the window is destroyed. app.Main must be the last call on
+// the main goroutine, so start Run on a goroutine before it.
 func Run[Model any](
 	w *Window,
 	init func() (Model, Command),

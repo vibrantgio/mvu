@@ -1,14 +1,10 @@
 //go:build darwin
 
-// The close that ends a window's run.
-//
-// Gio raises its destroy event from its view's dealloc alone. The window
-// holds the view as its content view, and on macOS 26 the window object
-// survives its own close from about 200 ms after its first frame. The view
-// then lives, and the run stays in its event loop with no window on screen.
-// Here the window's close hands the window a content view of its own. That
-// drops the reference, the view is deallocated, and the run ends with the
-// destroy event.
+// Gio raises its destroy event from its view's dealloc alone. On macOS 26
+// the window object survives its own close from about 200 ms after its first
+// frame, so its content view lives and the run stays in its event loop with
+// no window on screen. The close gives the window a content view of its own:
+// that drops the reference, and the run ends with the destroy event.
 
 #import <AppKit/AppKit.h>
 
@@ -17,8 +13,7 @@
 
 #include "close_darwin.h"
 
-// The windows whose close ends their run. Weak, so a window that is
-// deallocated leaves the table by itself. Main thread only.
+// Weak, so a window that is deallocated leaves the table by itself. Main thread only.
 static NSHashTable<NSWindow *> *vgio_window_ending = nil;
 
 void vgio_window_end_on_close(uintptr_t viewRef) {

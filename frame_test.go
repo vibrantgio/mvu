@@ -11,15 +11,12 @@ import (
 	"gioui.org/unit"
 )
 
-// The frame-memory tests exercise the parts a real window is not needed for:
-// the file, the restore decision, and the debounce. What a real window adds is
-// where the frames come from — a platform notification on macOS, a frame event
-// elsewhere — and both funnel into frameMemory.record, which is what the tests
-// below drive directly.
+// These tests need no real window. A real window adds only the source of the
+// frames, and both sources go into frameMemory.record, which the tests call
+// directly.
 
-// countingWrites replaces a frameMemory's file with a counter, so a test can
-// say how many writes a burst produced rather than inferring it from a file
-// that looks the same after one write and after ten.
+// A counter in place of the file: a file looks the same after one write and
+// after ten.
 type countingWrites struct {
 	mu    sync.Mutex
 	calls int
@@ -40,8 +37,6 @@ func (c *countingWrites) state() (int, Frame) {
 	return c.calls, c.last
 }
 
-// TestFrameRoundTripsThroughAFile asserts that a frame written to a file comes
-// back out of it unchanged, position included.
 func TestFrameRoundTripsThroughAFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "window.json")
 	want := Frame{X: -320, Y: 96, Width: 1200, Height: 800}
@@ -58,10 +53,6 @@ func TestFrameRoundTripsThroughAFile(t *testing.T) {
 	}
 }
 
-// TestRememberedFrameFallsBackToDefaults asserts that every way of having
-// nothing usable on disk answers the same "leave the defaults alone": no file,
-// bytes that are not JSON, JSON that is not a frame, and a frame too small to
-// be a window anyone opened on purpose.
 func TestRememberedFrameFallsBackToDefaults(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
@@ -89,10 +80,6 @@ func TestRememberedFrameFallsBackToDefaults(t *testing.T) {
 	}
 }
 
-// TestRememberedFrameRejectsAFrameOffEveryScreen asserts that a remembered
-// frame is only restored while it still lands on a screen — the screen it was
-// written on having been unplugged is exactly the case that would otherwise
-// restore a window nobody can see.
 func TestRememberedFrameRejectsAFrameOffEveryScreen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "window.json")
 	frame := Frame{X: 2000, Y: 100, Width: 1200, Height: 800}
@@ -116,9 +103,6 @@ func TestRememberedFrameRejectsAFrameOffEveryScreen(t *testing.T) {
 	}
 }
 
-// TestFrameOnScreenMeasuresOverlap pins the rule the restore decision rests
-// on: enough of the window on a screen to see it and to grab it, not the whole
-// window and not one pixel of it.
 func TestFrameOnScreenMeasuresOverlap(t *testing.T) {
 	screens := []Frame{{X: 0, Y: 0, Width: 1920, Height: 1080}}
 	cases := []struct {
@@ -146,9 +130,6 @@ func TestFrameOnScreenMeasuresOverlap(t *testing.T) {
 	}
 }
 
-// TestFrameMemoryWritesOnceForABurst asserts the debounce: a drag hands over a
-// change per notification and reaches the file once, with the frame the drag
-// ended on.
 func TestFrameMemoryWritesOnceForABurst(t *testing.T) {
 	writes := new(countingWrites)
 	memory := &frameMemory{delay: 60 * time.Millisecond, write: writes.write}
@@ -174,10 +155,6 @@ func TestFrameMemoryWritesOnceForABurst(t *testing.T) {
 	}
 }
 
-// TestFrameMemoryWritesNothingUntilTheFirstChange asserts that opening the
-// window writes nothing: the first frame handed in is the baseline, and a
-// frame equal to the baseline — which is most of them, since a frame event
-// arrives per rendered frame — is not a change.
 func TestFrameMemoryWritesNothingUntilTheFirstChange(t *testing.T) {
 	writes := new(countingWrites)
 	memory := &frameMemory{delay: 10 * time.Millisecond, write: writes.write}
@@ -200,9 +177,6 @@ func TestFrameMemoryWritesNothingUntilTheFirstChange(t *testing.T) {
 	}
 }
 
-// TestFrameMemoryWritesWhatIsPendingOnStop asserts that a change made inside
-// the delay and followed straight away by a quit still reaches the file: the
-// window's destruction flushes what is pending rather than dropping it.
 func TestFrameMemoryWritesWhatIsPendingOnStop(t *testing.T) {
 	writes := new(countingWrites)
 	memory := &frameMemory{delay: time.Hour, write: writes.write}
@@ -227,10 +201,8 @@ func TestFrameMemoryWritesWhatIsPendingOnStop(t *testing.T) {
 	}
 }
 
-// TestRememberFrameReachesTheFileItWasGiven walks the whole path a change
-// takes — the options the call was given, the memory the window holds, the
-// file the change lands in — without a native window, by handing the change to
-// the memory the call attached.
+// No native window: the test hands the change to the memory that the call
+// attached.
 func TestRememberFrameReachesTheFileItWasGiven(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "vaultview", "window.json")
 	w := NewWindow(app.Title("frame memory"))
@@ -259,8 +231,6 @@ func TestRememberFrameReachesTheFileItWasGiven(t *testing.T) {
 	}
 }
 
-// TestRememberFrameRefusesWhatItCannotResolve pins the two ways the call is
-// wrong rather than merely unlucky.
 func TestRememberFrameRefusesWhatItCannotResolve(t *testing.T) {
 	w := NewWindow(app.Title("frame memory"))
 	if err := RememberFrame(w, ""); err == nil {
@@ -274,8 +244,6 @@ func TestRememberFrameRefusesWhatItCannotResolve(t *testing.T) {
 	}
 }
 
-// TestFramePathSitsUnderTheApplicationName asserts the file lands beside the
-// application's other configuration rather than anywhere of its own.
 func TestFramePathSitsUnderTheApplicationName(t *testing.T) {
 	got, err := framePath("vaultview")
 	if err != nil {
@@ -291,9 +259,6 @@ func TestFramePathSitsUnderTheApplicationName(t *testing.T) {
 	}
 }
 
-// TestFrameFromPixelsConvertsWithTheMetric asserts that a size read off a
-// frame event is stored in dp, so the same window remembered on a dense screen
-// and reopened on a coarse one is the same physical size.
 func TestFrameFromPixelsConvertsWithTheMetric(t *testing.T) {
 	got := frameFromPixels(2400, 1600, unit.Metric{PxPerDp: 2})
 	want := Frame{Width: 1200, Height: 800}
@@ -306,8 +271,7 @@ func TestFrameFromPixelsConvertsWithTheMetric(t *testing.T) {
 	}
 }
 
-// waitForWrites waits for the debounce to have produced want writes, rather
-// than sleeping for a fixed stretch a loaded machine can overrun.
+// Rather than a fixed sleep, which a loaded machine can overrun.
 func waitForWrites(t *testing.T, writes *countingWrites, want int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -321,10 +285,6 @@ func waitForWrites(t *testing.T, writes *countingWrites, want int) {
 	t.Fatalf("waited for %d writes, saw %d", want, calls)
 }
 
-// TestFrameMemoryTakesThePlatformsReportsOnTheWindowsGoroutine asserts that
-// a report changes nothing until the window's goroutine takes it, that each
-// report wakes the window, and that the first report stays the baseline
-// when later reports arrive before the window takes any.
 func TestFrameMemoryTakesThePlatformsReportsOnTheWindowsGoroutine(t *testing.T) {
 	writes := new(countingWrites)
 	wakes := make(chan struct{}, 8)

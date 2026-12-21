@@ -11,9 +11,7 @@ import (
 	"github.com/vibrantgio/mvu/stream"
 )
 
-// observe subscribes to obs and returns the subscription plus two channels.
-// Both sends are non-blocking, so a caller that stops reading never wedges
-// the receiver.
+// Both sends are non-blocking, so a caller that stops reading never wedges the receiver.
 func observe[T any](obs rx.Observable[T]) (rx.Subscription, <-chan T, <-chan error) {
 	values := make(chan T, 64)
 	errs := make(chan error, 1)
@@ -49,8 +47,6 @@ func await[T any](t *testing.T, what string, values <-chan T, errs <-chan error)
 	return zero
 }
 
-// TestASubscriberSeesTheSeed is the replay half of the contract: subscribing
-// to a stream nobody has written to yet still delivers a value.
 func TestASubscriberSeesTheSeed(t *testing.T) {
 	_, obs := stream.Value("seed")
 
@@ -61,9 +57,6 @@ func TestASubscriberSeesTheSeed(t *testing.T) {
 	}
 }
 
-// TestALateSubscriberSeesTheCurrentValue is the other half: a write with
-// nobody listening is not lost, it becomes the value the next subscriber
-// starts from.
 func TestALateSubscriberSeesTheCurrentValue(t *testing.T) {
 	send, obs := stream.Value("seed")
 
@@ -76,11 +69,8 @@ func TestALateSubscriberSeesTheCurrentValue(t *testing.T) {
 	}
 }
 
-// TestTheWriteIsSynchronous pins the reason the source hands its observer back
-// instead of going through a buffer and a forwarding goroutine: a subscriber
-// attaching immediately after a write sees the written value FIRST, with no
-// intervening stale emission. Through an rx.Subject or rx.Multicast source the
-// same loop delivers the previous value first, and converges only afterwards.
+// Through an rx.Subject or rx.Multicast source the same loop delivers the
+// previous value first.
 func TestTheWriteIsSynchronous(t *testing.T) {
 	for i := range 200 {
 		send, obs := stream.Value(-1)
@@ -94,15 +84,9 @@ func TestTheWriteIsSynchronous(t *testing.T) {
 	}
 }
 
-// TestUnsubscribeReleasesEverything pins that a subscribe/unsubscribe cycle
-// leaks no subscription slot: rx.Behavior's subscriber set is a map, so the
-// entry goes away. Over a bare rx.Subject the same loop dies on iteration 32
-// with rx's "out of subject subscriptions", reported against whichever test
-// subscribed next.
-//
-// The loop deliberately runs far past any plausible ceiling with only ever one
-// live subscription, because that is the shape of a long-running application:
-// windows open and close, and at no instant are many subscribed at once.
+// The loop runs far past any ceiling with one live subscription at a time:
+// that is the shape of a long-running application, where windows open and
+// close.
 func TestUnsubscribeReleasesEverything(t *testing.T) {
 	send, obs := stream.Value(-1)
 
@@ -127,20 +111,14 @@ func TestUnsubscribeReleasesEverything(t *testing.T) {
 	}
 }
 
-// TestTheProducerRunsFreeBehindAWedgedConsumer pins that a consumer which
-// stops draining cannot block the producer. A bare rx.Subject pins its ring
-// window to the slowest cursor and blocks the producer forever; rx.Behavior's
-// write conflates instead.
 func TestTheProducerRunsFreeBehindAWedgedConsumer(t *testing.T) {
 	send, obs := stream.Value(-1)
 
-	// A consumer that departs...
 	sub, values, errs := observe(obs)
 	send(0, nil, false)
 	await(t, "priming delivery", values, errs)
 	sub.Unsubscribe()
 
-	// ...and a consumer that stays and never drains.
 	block := make(chan struct{})
 	wedged := obs.Subscribe(rx.GoroutineContext(), func(int, error, bool) { <-block })
 	defer func() { close(block); wedged.Unsubscribe() }()
@@ -160,8 +138,6 @@ func TestTheProducerRunsFreeBehindAWedgedConsumer(t *testing.T) {
 	}
 }
 
-// TestThereIsNoSubscriberCeiling: subscriptions occupy no fixed slot, so no
-// number of concurrent consumers is refused.
 func TestThereIsNoSubscriberCeiling(t *testing.T) {
 	const n = 200
 	send, obs := stream.Value(0)
@@ -195,11 +171,9 @@ func TestThereIsNoSubscriberCeiling(t *testing.T) {
 	}
 }
 
-// TestAWriteRacingASubscriptionIsNotLost is the race a hand-rolled replay
-// cannot win: read the current value, then attach, and a write that lands
-// between the two leaves the new subscriber holding a stale value forever.
-// rx.Behavior closes that window because the receiver reads the cell after it
-// is registered, so the value is delivered rather than replayed.
+// A hand-rolled replay reads the current value and then attaches, and a write
+// between the two leaves the subscriber with a stale value. rx.Behavior's
+// receiver reads the cell after it is registered.
 func TestAWriteRacingASubscriptionIsNotLost(t *testing.T) {
 	for range 200 {
 		send, obs := stream.Value(0)
@@ -217,9 +191,6 @@ func TestAWriteRacingASubscriptionIsNotLost(t *testing.T) {
 	}
 }
 
-// TestCompletionReachesEverySubscriber checks the producer's done signal
-// terminates every live subscription, and that a subscriber arriving after
-// completion is completed rather than left hanging on a dead stream.
 func TestCompletionReachesEverySubscriber(t *testing.T) {
 	send, obs := stream.Value(0)
 
@@ -278,9 +249,6 @@ func TestCompletionReachesEverySubscriber(t *testing.T) {
 	}
 }
 
-// TestUnsubscribeDeliversNoCompletion guards the seam between leaving and
-// ending: a consumer that unsubscribes must not see that as the stream
-// completing, because a stream that outlives it has not completed.
 func TestUnsubscribeDeliversNoCompletion(t *testing.T) {
 	_, obs := stream.Value(0)
 
@@ -303,10 +271,6 @@ func TestUnsubscribeDeliversNoCompletion(t *testing.T) {
 	}
 }
 
-// TestAnIdleStreamCostsNoGoroutine pins the reason the source hands its
-// observer back rather than being an rx.Subject the Connectable forwards from:
-// a stream nobody is watching runs nothing at all, so a registry holding many
-// idle streams costs no goroutines.
 func TestAnIdleStreamCostsNoGoroutine(t *testing.T) {
 	runtime.GC()
 	time.Sleep(100 * time.Millisecond)
@@ -325,8 +289,7 @@ func TestAnIdleStreamCostsNoGoroutine(t *testing.T) {
 	runtime.KeepAlive(keep)
 }
 
-// BenchmarkArrival is the number the package doc quotes: one full cycle of
-// publish, deliver, and the consumer's read.
+// The README quotes this number: publish, deliver, and the consumer's read.
 func BenchmarkArrival(b *testing.B) {
 	send, obs := stream.Value(0)
 	got := make(chan int, 1)
@@ -339,7 +302,7 @@ func BenchmarkArrival(b *testing.B) {
 		}
 	})
 	defer sub.Unsubscribe()
-	<-got // the seed
+	<-got
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -349,7 +312,6 @@ func BenchmarkArrival(b *testing.B) {
 	}
 }
 
-// BenchmarkWrite is the write on its own, with a consumer attached.
 func BenchmarkWrite(b *testing.B) {
 	send, obs := stream.Value(0)
 	sub := obs.Subscribe(rx.GoroutineContext(), func(int, error, bool) {})
