@@ -9,15 +9,10 @@ import (
 	"gioui.org/app"
 )
 
-// What this can prove, and what it cannot. A test binary has no
-// NSApplication, so nothing here amends a real menu bar: the native entry
-// points find no application and return. What it does prove is that the whole
-// darwin path is real — the Objective-C compiles and links into the test
-// binary, the declaration crosses the boundary for every item, the amendment
-// is asked for at declaration time and again on the window's configuration
-// notification, and none of it blocks or crashes without an application
-// behind it. That the bar actually grows the items is verified by running the
-// application, which is the only place a menu bar exists.
+// A test binary has no NSApplication, so nothing here amends a real menu bar:
+// the native entry points find no application and return. That the bar
+// actually grows the items is verified by running the application, which is
+// the only place a menu bar exists.
 func TestTheDarwinMenuPathIsSafeWithoutAnApplication(t *testing.T) {
 	w := testWindow(t)
 	m := NewMenuBar(w,
@@ -26,11 +21,10 @@ func TestTheDarwinMenuPathIsSafeWithoutAnApplication(t *testing.T) {
 		MenuItem{Menu: "View", Title: "Hide/Show Conversations", Key: "\\", Msg: menuToggle{}},
 	)
 
-	// The configuration notification is the seam the amendment rides on, and
-	// an Option call is what raises it outside a running application.
+	// An Option call raises the configuration notification outside a running
+	// application.
 	w.Option(app.Title("menu darwin test retitled"))
 
-	// Re-declaring is the supersede path: reset, declare, apply, all again.
 	m.install()
 
 	if got := len(m.tags); got != 3 {
@@ -43,10 +37,6 @@ func TestTheDarwinMenuPathIsSafeWithoutAnApplication(t *testing.T) {
 	}
 }
 
-// The declaration's native copy follows Set: the title and the disabled
-// state that validateMenuItem: gives the bar are the ones Set gave last. A
-// bar that a later bar superseded has no native items, so its Set changes
-// nothing there.
 func TestTheNativeDeclarationFollowsSet(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "Edit", Title: "Undo", Key: "z", Disabled: true, Msg: menuNew{}},
@@ -79,16 +69,12 @@ func TestTheNativeDeclarationFollowsSet(t *testing.T) {
 	}
 }
 
-// menuKey is one key press on a menu, and whether the bar takes it.
 type menuKey struct {
 	menu, chars string
 	shift       bool
 	takes       bool
 }
 
-// A menu that this package creates takes the key equivalent of an enabled
-// item, with Shift for an uppercase letter. A disabled item does not take
-// its key, so the key goes to the window.
 func TestADisabledItemGivesItsKeyToTheWindow(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "Edit", Title: "Undo", Key: "z", Disabled: true, Msg: menuNew{}},
@@ -121,19 +107,15 @@ func TestADisabledItemGivesItsKeyToTheWindow(t *testing.T) {
 	})
 }
 
-// optionKey is one press of a key equivalent with Command and Option on a
-// menu's bar, and whether the bar takes it.
 type optionKey struct {
 	chars        string
 	shift, takes bool
 }
 
-// Safari's View menu file holds "Make Text Bigger" with Option-Cmd-+,
-// "Make Text Smaller" with Option-Cmd-- and "Actual Size" with Cmd-0. An
-// item with Option takes its key only with Option. The item with "+" takes
-// Option-Cmd-= and Option-Shift-Cmd-=, as a US keyboard types "+" with
-// Shift and without it. A disabled item gives both to the window, and Set
-// keeps the item's Option.
+// Safari's View menu file holds "Make Text Bigger" with Option-Cmd-+, "Make
+// Text Smaller" with Option-Cmd-- and "Actual Size" with Cmd-0. The item
+// with "+" takes Option-Cmd-= and Option-Shift-Cmd-=, as a US keyboard types
+// "+" with Shift and without it.
 func TestAnItemWithOptionTakesItsKeyOnlyWithOption(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "View", Title: "Make Text Bigger", Key: "+", Option: true, Msg: menuNew{}},
@@ -189,9 +171,6 @@ func TestAnItemWithOptionTakesItsKeyOnlyWithOption(t *testing.T) {
 	}
 }
 
-// An item with "+" and no Option takes Cmd-= and Shift-Cmd-=, and not
-// Option-Cmd-=. After a press of the unshifted key the menu shows "+"
-// again when it opens.
 func TestAnItemWithPlusTakesTheKeyWithShiftAndWithout(t *testing.T) {
 	NewMenuBar(testWindow(t),
 		MenuItem{Menu: "Page", Title: "Zoom In", Key: "+", Msg: menuNew{}},
@@ -219,9 +198,8 @@ func TestAnItemWithPlusTakesTheKeyWithShiftAndWithout(t *testing.T) {
 	}
 }
 
-// The board's Card menu, as the Notes and Reminders menu files measure it:
-// "Move Item" with Up on Ctrl-Cmd-Up and Down on Ctrl-Cmd-Down, and "Move to
-// Column" with no key, filled while the application runs.
+// As the Notes and Reminders menu files measure it: "Move Item" with Up on
+// Ctrl-Cmd-Up and Down on Ctrl-Cmd-Down.
 func cardMenu(t *testing.T) *MenuBar {
 	return NewMenuBar(testWindow(t),
 		MenuItem{Menu: "Card", Title: "Move Item", Submenu: true, Items: moveItems(false, true)},
@@ -229,7 +207,6 @@ func cardMenu(t *testing.T) *MenuBar {
 	)
 }
 
-// moveItems is the items of "Move Item", with Up and Down disabled as asked.
 func moveItems(upOff, downOff bool) []MenuItem {
 	return []MenuItem{
 		{Title: "Up", Key: UpArrow, Control: true, Disabled: upOff, Msg: menuNew{}},
@@ -237,10 +214,8 @@ func moveItems(upOff, downOff bool) []MenuItem {
 	}
 }
 
-// A submenu's enabled item takes its key equivalent with Control, and only
-// with Control. A disabled item of a submenu gives its key to the window,
-// as a disabled item of a menu does. The bar stays across SetItems, so the
-// test shows the live submenu following the declaration.
+// The bar stays across SetItems, so the test shows the live submenu following
+// the declaration.
 func TestASubmenuItemTakesItsKeyWhileEnabled(t *testing.T) {
 	m := cardMenu(t)
 	nativeBuild("Card")
@@ -264,9 +239,6 @@ func TestASubmenuItemTakesItsKeyWhileEnabled(t *testing.T) {
 	press(DownArrow, true, false)
 }
 
-// A submenu that the declaration leaves empty shows the items that SetItems
-// gives it, with their disabled state, when it next opens. A new item count
-// rebuilds the live submenu, and a change of state alone updates it.
 func TestASubmenuShowsTheItemsOfSetItems(t *testing.T) {
 	m := cardMenu(t)
 	nativeBuild("Card")
@@ -289,10 +261,6 @@ func TestASubmenuShowsTheItemsOfSetItems(t *testing.T) {
 	}
 }
 
-// A submenu item follows its declared disabled state and Set, as every
-// other item does. A disabled submenu item opens no submenu, so no item of
-// its submenu takes a key: the key goes to the window, also from an enabled
-// item.
 func TestASubmenuItemIsDisabledAsTheApplicationSetsIt(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "Card", Title: "Move Item", Submenu: true, Disabled: true, Items: moveItems(false, false)},
@@ -325,9 +293,6 @@ func TestASubmenuItemIsDisabledAsTheApplicationSetsIt(t *testing.T) {
 	}
 }
 
-// The application menu's Settings item takes Cmd-comma, by the platform's
-// own rules: the application's menu is Gio's, with no delegate of this
-// package.
 // The key press has no application to send the item's action to, so the
 // choice is made through the item's tag, as the menu target makes it.
 func TestTheSettingsItemTakesCmdComma(t *testing.T) {

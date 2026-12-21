@@ -1,20 +1,16 @@
 //go:build darwin
 
-// The native half of the application menu. Gio builds a fixed menu bar — one
-// application menu holding Hide and Quit — in its own darwin glue, before it
-// starts the run loop, and exposes no way to add to it. NSApp's main menu is
-// an ordinary mutable NSMenu all the same, so this amends it in place: items
-// are inserted at the top of the application's own menu, and menus named by
-// the declaration are appended to the bar beside it. Nothing here forks,
-// vendors or patches Gio.
+// Gio builds a fixed menu bar, one application menu holding Hide and Quit, in
+// its own darwin glue before it starts the run loop, and exposes no way to
+// add to it. NSApp's main menu is an ordinary mutable NSMenu all the same, so
+// this amends it in place.
 //
 // The declaration is held here rather than in Go because the amendment must
-// happen on the AppKit main thread and the hop is asynchronous — Gio's frame
-// handoff parks the main thread, so a synchronous hop from the notification
-// this rides on would deadlock there, exactly as the window buttons'
-// re-assertion documents. A block that ran over Go memory after the hop would
-// be reading it from another thread; copies of the strings cross once, when
-// the declaration is made, and the main thread reads only its own.
+// happen on the AppKit main thread and the hop is asynchronous: Gio's frame
+// handoff parks the main thread, so a synchronous hop would deadlock. A block
+// that ran over Go memory after the hop would read it from another thread;
+// copies of the strings cross once, when the declaration is made, and the
+// main thread reads only its own.
 
 #import <AppKit/AppKit.h>
 
@@ -27,9 +23,9 @@
 // The Go-exported handler (menu_darwin.go). tag identifies the chosen item.
 extern void vgioMenuChosen(int tag);
 
-// One declared item. Immutable once made, so the main thread may read it
-// while the declaring goroutine holds the lock over the array alone. A new
-// title or disabled state replaces the object in the array.
+// Immutable once made, so the main thread may read it while the declaring
+// goroutine holds the lock over the array alone. A new title or disabled
+// state replaces the object in the array.
 @interface VGioMenuDecl : NSObject
 @property(nonatomic, copy) NSString *menu;
 @property(nonatomic, copy) NSString *title;
@@ -45,54 +41,42 @@ extern void vgioMenuChosen(int tag);
 @implementation VGioMenuDecl
 @end
 
-// The declared item with tag, or nil. Any thread.
+// Any thread.
 static VGioMenuDecl *vgio_menu_decl_for(int tag);
 
-// Gives each declared item of menu its key equivalent, and does the same
-// in each submenu of menu. When forKey is YES, a disabled item gets no key
-// equivalent, and neither does an item when off is YES. Each item of a
-// disabled submenu item gets off. When forKey is YES and unshifted is "=",
-// an item declared with "+" gets "=". A submenu whose declared items
-// changed gets the new items first. Main thread only.
+// Main thread only.
 static void vgio_menu_sync_keys(NSMenu *menu, BOOL forKey, BOOL off, NSString *unshifted);
 
-// Reports whether a declared submenu item that holds menu, or a menu over
-// it, is disabled. Main thread only.
+// Main thread only.
 static BOOL vgio_menu_off(NSMenu *menu);
 
-// The target every added item points at. An item whose target is nil is
-// offered to the responder chain and disabled when nobody answers; naming a
-// target that answers the selector is what keeps these items live regardless
-// of what has focus. validateMenuItem: gives the item its declared title
-// and enables it unless the declaration disables it. AppKit calls it on the
+// An item whose target is nil is offered to the responder chain and disabled
+// when nobody answers; a target that answers the selector keeps these items
+// live regardless of what has focus. AppKit calls validateMenuItem: on the
 // main thread when the item's menu opens and when its key equivalent is
 // pressed, so a new state reaches the bar with no dispatch of its own.
 //
 // The target is also the delegate of each menu that this package creates.
 // AppKit searches a menu's items for a key equivalent after its delegate's
-// menuHasKeyEquivalent: answers NO, and a disabled item takes a key that
-// it matches, with no action. A headless probe measured both on macOS 26.
-// So menuHasKeyEquivalent: takes the key equivalent from each disabled
-// item before the search, and answers NO. The search then finds no
-// disabled item, and AppKit gives the key to the key window.
-// menuNeedsUpdate: gives each item its key equivalent again before the
-// menu shows, so a disabled item shows its key. The probe also measured
-// that AppKit asks the delegate of the menu before the delegate of each
-// submenu in it. Each menu still syncs its submenus itself, so the route
-// does not depend on that order.
+// menuHasKeyEquivalent: answers NO, and a disabled item takes a key that it
+// matches, with no action. A headless probe measured both on macOS 26. So
+// menuHasKeyEquivalent: takes the key equivalent from each disabled item
+// before the search, and answers NO; menuNeedsUpdate: gives it back before
+// the menu shows, so a disabled item shows its key. The probe also measured that AppKit asks the delegate of
+// the menu before the delegate of each submenu in it. Each menu still syncs
+// its submenus itself, so the route does not depend on that order.
 //
-// AppKit takes an item's key "+" only from an event whose characters
-// ignoring modifiers are "+": Shift-Cmd-= on a US keyboard, never Cmd-=.
-// A headless probe measured this on macOS 26.5.2, with and without Option.
-// So for an event whose characters ignoring modifiers are "=",
-// menuHasKeyEquivalent: gives each item declared with "+" the key "="
-// before the search. menuNeedsUpdate: gives it "+" again before the menu
+// AppKit takes an item's key "+" only from an event whose characters ignoring
+// modifiers are "+": Shift-Cmd-= on a US keyboard, never Cmd-=. A headless
+// probe measured this on macOS 26.5.2, with and without Option. So for an "="
+// event, menuHasKeyEquivalent: gives each item declared with "+" the key "="
+// before the search, and menuNeedsUpdate: gives it "+" again before the menu
 // shows.
 //
 // A submenu item names the target and vgioSubmenu:, which does nothing.
-// AppKit enables an item whose action is its own submenuAction: and asks
-// no target. A headless probe on macOS 26 with an NSApplication measured
-// that an item with another action and a submenu goes to validateMenuItem:.
+// AppKit enables an item whose action is its own submenuAction: and asks no
+// target. A headless probe on macOS 26 with an NSApplication measured that an
+// item with another action and a submenu goes to validateMenuItem:.
 @interface VGioMenuTarget : NSObject <NSMenuDelegate, NSMenuItemValidation>
 - (void)vgioMenuChosen:(id)sender;
 - (void)vgioSubmenu:(id)sender;
@@ -128,23 +112,18 @@ static BOOL vgio_menu_off(NSMenu *menu);
 }
 @end
 
-// The declaration, written by the declaring goroutine and read on the main
-// thread; vgio_menu_decls is the lock token for both.
+// Written by the declaring goroutine and read on the main thread;
+// vgio_menu_decls is the lock token for both.
 static NSMutableArray<VGioMenuDecl *> *vgio_menu_decls = nil;
 
-// The items that the next vgio_menu_replace takes. vgio_menu_decls is the
-// lock token.
+// vgio_menu_decls is the lock token.
 static NSMutableArray<VGioMenuDecl *> *vgio_menu_staged = nil;
 
-// What the last apply put into the bar, so the next one can take it out
-// again: the added items, plus the separator that fences them off from Gio's
-// Hide and Quit, plus the top-level menu items whose menus this created.
 // Main thread only.
 static NSMutableArray<NSMenuItem *> *vgio_menu_added = nil;
 
-// The one target instance, retained for the life of the process because the
-// items hold it weakly the way AppKit holds every menu target. Main thread
-// only.
+// Retained for the life of the process because the items hold it weakly, the
+// way AppKit holds every menu target. Main thread only.
 static VGioMenuTarget *vgio_menu_target = nil;
 
 static NSMutableArray<VGioMenuDecl *> *vgio_menu_declarations(void) {
@@ -228,8 +207,7 @@ void vgio_menu_replace(int parent) {
 	}
 }
 
-// The declared items of the submenu item with tag parent, in order. Any
-// thread.
+// Any thread.
 static NSArray<VGioMenuDecl *> *vgio_menu_children(int parent) {
 	NSMutableArray<VGioMenuDecl *> *out = [NSMutableArray array];
 	NSMutableArray<VGioMenuDecl *> *decls = vgio_menu_declarations();
@@ -283,8 +261,7 @@ void vgio_menu_set(int tag, const char *title, int disabled) {
 
 static NSMenuItem *vgio_menu_item(VGioMenuDecl *d, VGioMenuTarget *target);
 
-// Gives submenu the items that the submenu item d declares, when its
-// items are not those. Main thread only.
+// Main thread only.
 static void vgio_menu_sync_items(NSMenu *submenu, VGioMenuDecl *d) {
 	NSArray<VGioMenuDecl *> *kids = vgio_menu_children(d.itemTag);
 	BOOL same = [submenu numberOfItems] == (NSInteger)[kids count];
@@ -336,10 +313,8 @@ static void vgio_menu_sync_keys(NSMenu *menu, BOOL forKey, BOOL off, NSString *u
 	}
 }
 
-// The menu item that shows declaration d and posts its choice to target.
-// A submenu item holds a submenu of its declared items, and target is the
-// submenu's delegate. A submenu item gets its action before its submenu,
-// because setSubmenu: gives an item with no action submenuAction:.
+// A submenu item gets its action before its submenu, because setSubmenu:
+// gives an item with no action submenuAction:.
 static NSMenuItem *vgio_menu_item(VGioMenuDecl *d, VGioMenuTarget *target) {
 	if (d.submenu) {
 		NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:d.title
@@ -373,7 +348,6 @@ static NSMenuItem *vgio_menu_item(VGioMenuDecl *d, VGioMenuTarget *target) {
 	return item;
 }
 
-// The bar, its one menu and the target that vgio_menu_test_build made.
 // Test only.
 static NSMenu *vgio_menu_test_bar = nil;
 static NSMenu *vgio_menu_test_menu = nil;
@@ -510,8 +484,8 @@ char *vgio_menu_lookup(int tag, int *disabled) {
 	}
 }
 
-// The application's own menu: the submenu of the first item of the bar, which
-// is where macOS puts it and where Gio's Hide and Quit already are.
+// macOS puts the application's own menu in the first item of the bar, where
+// Gio's Hide and Quit already are.
 static NSMenu *vgio_menu_app_menu(NSMenu *bar) {
 	if ([bar numberOfItems] == 0) {
 		return nil;
@@ -556,9 +530,7 @@ static void vgio_menu_apply_main(void) {
 		vgio_menu_added = [NSMutableArray array];
 	}
 
-	// Out with the previous amendment, item by item and from whatever menu
-	// each one ended up in — a top-level item is removed from the bar, and
-	// removing it takes its whole menu with it.
+	// Removing a top-level item from the bar takes its whole menu with it.
 	for (NSMenuItem *item in vgio_menu_added) {
 		[[item menu] removeItem:item];
 	}
@@ -568,9 +540,8 @@ static void vgio_menu_apply_main(void) {
 	decls = vgio_menu_children(0);
 
 	NSMutableDictionary<NSString *, NSMenu *> *created = [NSMutableDictionary dictionary];
-	// Items destined for the application's own menu go in at the top, in
-	// declaration order, above Gio's Hide and Quit — which is where this
-	// platform keeps Settings and everything else an application adds there.
+	// Above Gio's Hide and Quit is where this platform keeps Settings and
+	// everything else an application adds there.
 	NSInteger appIndex = 0;
 	for (VGioMenuDecl *d in decls) {
 		NSMenu *menu = vgio_menu_for(bar, d.menu, created);
@@ -615,7 +586,7 @@ void vgio_menu_apply(void) {
 	});
 }
 
-// The state of the last vgio_menu_test_choose. Test only.
+// Test only.
 static atomic_int vgio_menu_test_state = 0;
 
 // vgio_menu_test_find gives the item of menu or of its submenus that has tag and

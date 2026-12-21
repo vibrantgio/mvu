@@ -8,7 +8,6 @@ import (
 	"gioui.org/unit"
 )
 
-// roomProbe is a page that records the available room its context holds.
 func roomProbe(room *image.Rectangle, set *bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		*room, *set = AvailableRoom(gtx)
@@ -36,7 +35,6 @@ func TestCapTopMovesTheAvailableRoomByItsInset(t *testing.T) {
 	}
 }
 
-// No strip moves nothing: the page reads the room the window set.
 func TestCapTopWithNoStripKeepsTheAvailableRoom(t *testing.T) {
 	var (
 		room image.Rectangle
@@ -49,7 +47,6 @@ func TestCapTopWithNoStripKeepsTheAvailableRoom(t *testing.T) {
 	}
 }
 
-// A window that sets no room gets none from the cap.
 func TestInsetTopSetsNoRoomWhereNoneWasSet(t *testing.T) {
 	var (
 		room image.Rectangle

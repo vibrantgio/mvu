@@ -60,7 +60,6 @@ func send(which call, x, y float64) (bool, error) {
 	}
 }
 
-// reported turns a native code into the condition it stands for.
 func reported(code int) error {
 	switch code {
 	case -1:

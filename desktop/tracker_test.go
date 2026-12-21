@@ -8,9 +8,8 @@ import (
 	"github.com/vibrantgio/mvu"
 )
 
-// The tracker over a fixed two-zone geometry: zone 0 at x∈[0,100), zone 1 at
-// x∈[200,300), dead space between and elsewhere. y is ignored by this fake
-// resolver; resolver geometry has its own tests in zones_test.go.
+// This fake resolver ignores y; the resolver's geometry has its own tests in
+// zones_test.go.
 func fakeHit(p image.Point) int {
 	switch {
 	case p.X >= 0 && p.X < 100:

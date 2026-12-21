@@ -14,10 +14,9 @@ import "C"
 
 import "unsafe"
 
-// scrollBars reads the platform's own preference. An unwritten key is the
-// platform's Automatic, and so is any value this build does not know: the
-// setting gains a name no earlier release had more readily than a window
-// gains a way to refuse one.
+// An unwritten key is the platform's Automatic, and so is any value this
+// build does not know: a later release can give the setting a name that no
+// earlier release had.
 func scrollBars() ScrollBarSetting {
 	s := C.vgio_desktop_scroll_bars()
 	if s == nil {

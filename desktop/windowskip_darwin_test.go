@@ -7,19 +7,16 @@ import (
 	"testing"
 )
 
-// displayAsleep reports whether a window child's output is Gio's failure
-// to open a window while the display sleeps. Gio then fails to create its
-// display link, releases the new view in (*window).init, and the release
-// panics on the view's empty handle. A window test skips on this output
-// only. Every other exit, a panic from another stack included, fails.
+// While the display sleeps, Gio fails to create its display link, releases
+// the new view in (*window).init, and the release panics on the view's empty
+// handle. A window test skips on this output only. Every other exit, a panic
+// from another stack included, fails.
 func displayAsleep(out []byte) bool {
 	s := string(out)
 	return strings.Contains(s, "panic: runtime/cgo: misuse of an invalid Handle") &&
 		strings.Contains(s, "gioui.org/app.(*window).init(")
 }
 
-// The skip takes Gio's display-link panic only: the same panic from
-// another stack, and a panic of a test's own code, fail.
 func TestOnlyTheDisplayLinkPanicSkips(t *testing.T) {
 	asleep := `panic: runtime/cgo: misuse of an invalid Handle
 

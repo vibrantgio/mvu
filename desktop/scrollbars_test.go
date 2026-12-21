@@ -2,9 +2,7 @@ package desktop
 
 import "testing"
 
-// TestScrollBarsAnswersAKnownSetting asserts the bridge answers one of the
-// platform's three settings on whatever platform the tests run on. The value
-// itself is the machine's own and cannot be asserted.
+// The value itself is the machine's own and cannot be asserted.
 func TestScrollBarsAnswersAKnownSetting(t *testing.T) {
 	switch got := ScrollBars(); got {
 	case ScrollBarsAutomatic, ScrollBarsWhenScrolling, ScrollBarsAlways:
@@ -13,8 +11,8 @@ func TestScrollBarsAnswersAKnownSetting(t *testing.T) {
 	}
 }
 
-// TestScrollBarSettingNames pins the names to the platform's own spelling of
-// them, which is what the darwin reader matches the preference against.
+// The darwin reader matches the preference against the platform's own
+// spelling of the names.
 func TestScrollBarSettingNames(t *testing.T) {
 	for _, c := range []struct {
 		setting ScrollBarSetting

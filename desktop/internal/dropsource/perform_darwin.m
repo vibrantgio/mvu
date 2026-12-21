@@ -1,10 +1,7 @@
 //go:build darwin
 
-// The stand-in dragging source: the three Objective-C objects a released drag
-// presents to a drop target, built by hand.
-//
-// A file promise needs a live delegate — the receiver calls back into it to
-// have the file written — so the delegates are kept for the life of the
+// A file promise needs a live delegate: the receiver calls back into it to
+// have the file written. So the delegates are kept for the life of the
 // process rather than released with the call that made one. A test process
 // makes a handful.
 
@@ -34,9 +31,9 @@
 	done(err);
 }
 
-// The queue the writing runs on. Named explicitly rather than left to the
-// default, which is the main queue: the main thread belongs to the window's
-// event loop while a test drives a drop into it.
+// Named explicitly rather than left to the default, which is the main queue:
+// the main thread belongs to the window's event loop while a test drives a
+// drop into it.
 - (NSOperationQueue *)operationQueueForFilePromiseProvider:(NSFilePromiseProvider *)provider {
 	static NSOperationQueue *queue;
 	static dispatch_once_t once;
@@ -49,9 +46,8 @@
 
 @end
 
-// VGIODropSourceInfo is the dragging info a released drag hands the view. The
-// drop path asks it for the pasteboard and the drag location and nothing
-// else, so those are what it answers; it is passed as an untyped object
+// The drop path asks it for the pasteboard and the drag location and nothing
+// else, so those are what it answers. It is passed as an untyped object
 // because the full NSDraggingInfo protocol is the drag session's to implement.
 @interface VGIODropSourceInfo : NSObject
 @property (nonatomic, strong) NSPasteboard *pasteboard;
@@ -121,8 +117,7 @@ int vgio_dropsource_begin(const char *url, const char *promise_name,
 	return 0;
 }
 
-// vgio_dropsource_send puts the standing drag at x, y and sends it to the
-// view. The selector is sent to an untyped object so no conformance to the
+// The selector is sent to an untyped object so no conformance to the
 // dragging-info protocol is claimed for the stand-in.
 static int vgio_dropsource_send(SEL selector, double x, double y) {
 	NSView *view = vgio_dropsource_view();

@@ -6,10 +6,11 @@
 
 #include "scrollbars_darwin.h"
 
-// The global-domain key the Appearance pane writes. NSUserDefaults searches
-// the global domain after the application's own, so the standard defaults
-// answer it without naming a domain, and an application that has written the
-// key for itself overrides the user's choice the way the platform lets it.
+// The Appearance pane writes this key in the global domain. NSUserDefaults
+// searches the global domain after the application's own, so the standard
+// defaults answer it without naming a domain, and an application that has
+// written the key for itself overrides the user's choice the way the platform
+// lets it.
 static NSString *const vgio_desktop_scroll_bars_key = @"AppleShowScrollBars";
 
 char *vgio_desktop_scroll_bars(void) {

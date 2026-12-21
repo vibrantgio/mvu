@@ -21,11 +21,8 @@ func testWindow(t *testing.T) *mvu.Window {
 	return mvu.NewWindow(app.Title("menu test"))
 }
 
-// The bridge's whole contract, stated on the one path that can be driven
-// without a person and a mouse: a tag arriving from the native side posts
-// that item's message, and only that item's. Everything above this — the
-// declaration, the routing, the stream — is the same code on every platform;
-// what differs is only whether anything ever calls in.
+// A tag that arrives from the native side is the one path that can be driven
+// without a person and a mouse.
 func TestChoosingAnItemPostsItsMessage(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "File", Title: "New Chat", Key: "n", Msg: menuNew{}},
@@ -48,9 +45,6 @@ func TestChoosingAnItemPostsItsMessage(t *testing.T) {
 	}
 }
 
-// The Settings item is the platform's: "Settings…" with Cmd-comma, in the
-// application's own menu. Choosing it posts the message it was given, and
-// the callback runs nothing else.
 func TestTheSettingsItemIsThePlatforms(t *testing.T) {
 	it := SettingsItem(menuSettings{})
 	if it.Menu != ApplicationMenu || it.Title != "Settings\u2026" || it.Key != "," || it.Option || it.Control {
@@ -76,8 +70,8 @@ func TestTheSettingsItemIsThePlatforms(t *testing.T) {
 	}
 }
 
-// The stream is the application's half of the seam, so it is exercised the
-// way an application uses it rather than by reading the channel behind it.
+// The stream is exercised the way an application uses it rather than by
+// reading the channel behind it.
 func TestMessagesDeliverTheChoiceToASubscriber(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "File", Title: "New Chat", Key: "n", Msg: menuNew{}},
@@ -102,9 +96,8 @@ func TestMessagesDeliverTheChoiceToASubscriber(t *testing.T) {
 	}
 }
 
-// A tag from a build that no longer exists resolves nowhere. It must be
-// silence rather than a panic: the callback arrives from AppKit, where a
-// panic crosses back into Objective-C.
+// It must be silence rather than a panic: the callback arrives from AppKit,
+// where a panic crosses back into Objective-C.
 func TestAnUnknownTagPostsNothing(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "File", Title: "New Chat", Msg: menuNew{}},
@@ -117,9 +110,6 @@ func TestAnUnknownTagPostsNothing(t *testing.T) {
 	}
 }
 
-// Two bars declared in one process keep their own items: the tags are handed
-// out once and never reused, so a choice can only reach the bar that declared
-// it. This is what makes superseding a bar safe rather than crossed.
 func TestBarsDoNotShareTheirItems(t *testing.T) {
 	first := NewMenuBar(testWindow(t), MenuItem{Title: "First", Msg: menuNew{}})
 	second := NewMenuBar(testWindow(t), MenuItem{Title: "Second", Msg: menuSettings{}})
@@ -143,10 +133,6 @@ func TestBarsDoNotShareTheirItems(t *testing.T) {
 	}
 }
 
-// The callback runs on the platform's UI thread, so the post must return
-// however full the buffer is — a blocked menu click freezes the menu itself.
-// The overflow policy is drop-and-say-so, which this pins by asking for far
-// more choices than the buffer holds and requiring the call to return at all.
 func TestPostingNeverBlocksOnAFullBuffer(t *testing.T) {
 	m := NewMenuBar(testWindow(t), MenuItem{Title: "New Chat", Msg: menuNew{}})
 
@@ -167,9 +153,8 @@ func TestPostingNeverBlocksOnAFullBuffer(t *testing.T) {
 	}
 }
 
-// A malformed declaration fails where it is written. Both rules exist because
-// the alternative is an item that silently never appears in the bar, which is
-// the hardest kind of native bug to see.
+// Both rules exist because the alternative is an item that silently never
+// appears in the bar, which is the hardest kind of native bug to see.
 func TestAMalformedDeclarationPanics(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -196,17 +181,14 @@ func TestAMalformedDeclarationPanics(t *testing.T) {
 	}
 }
 
-// The empty menu title is the application's own menu, and it is a named
-// constant precisely so an application does not write the emptiness out.
+// It is a named constant so that an application does not write the emptiness
+// out.
 func TestApplicationMenuIsTheUntitledMenu(t *testing.T) {
 	if ApplicationMenu != "" {
 		t.Fatalf("ApplicationMenu = %q, want the empty title", ApplicationMenu)
 	}
 }
 
-// Set changes the item's title and disabled state, item by item, and a
-// declared Disabled item starts disabled. The bar keeps the state of the
-// items that Set did not name.
 func TestSetChangesTheItemsTitleAndState(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "Edit", Title: "Undo", Disabled: true, Msg: menuNew{}},
@@ -226,7 +208,6 @@ func TestSetChangesTheItemsTitleAndState(t *testing.T) {
 	if got := m.items[0]; got.Title != "Undo" || !got.Disabled {
 		t.Fatalf("item 0 is %q disabled=%v, want \"Undo\" disabled", got.Title, got.Disabled)
 	}
-	// The item's message stays its own after Set.
 	chooseMenuTag(m.tags[0])
 	select {
 	case got := <-m.msgs:
@@ -238,7 +219,6 @@ func TestSetChangesTheItemsTitleAndState(t *testing.T) {
 	}
 }
 
-// An empty title is a bug in Set as it is in the declaration.
 func TestSetWithAnEmptyTitlePanics(t *testing.T) {
 	m := NewMenuBar(testWindow(t), MenuItem{Title: "Undo", Msg: menuNew{}})
 	defer func() {
@@ -249,11 +229,8 @@ func TestSetWithAnEmptyTitlePanics(t *testing.T) {
 	m.Set(0, "", false)
 }
 
-// menuColumn is the message of one item of a submenu that SetItems fills.
 type menuColumn struct{ Column int }
 
-// columnItems is a submenu's items, one per title, each posting its index.
-// The item at disabled is disabled.
 func columnItems(disabled int, titles ...string) []MenuItem {
 	items := make([]MenuItem, len(titles))
 	for i, title := range titles {
@@ -262,7 +239,6 @@ func columnItems(disabled int, titles ...string) []MenuItem {
 	return items
 }
 
-// chosen is the message that choosing the item with tag posts, or nil.
 func chosen(m *MenuBar, tag int) any {
 	chooseMenuTag(tag)
 	select {
@@ -273,10 +249,6 @@ func chosen(m *MenuBar, tag int) any {
 	}
 }
 
-// An item of a submenu posts its own message, and the submenu item posts
-// nothing. SetItems replaces the items and their messages. A change of
-// state alone keeps the items' tags, and a change of the item count gives
-// new tags and retires the old ones.
 func TestSetItemsReplacesASubmenusItems(t *testing.T) {
 	m := NewMenuBar(testWindow(t),
 		MenuItem{Menu: "Card", Title: "Move Item", Submenu: true, Items: []MenuItem{
@@ -321,7 +293,6 @@ func TestSetItemsReplacesASubmenusItems(t *testing.T) {
 	}
 }
 
-// SetItems takes only a submenu item, and only well-formed items.
 func TestSetItemsPanicsOnAMalformedCall(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -347,10 +318,6 @@ func TestSetItemsPanicsOnAMalformedCall(t *testing.T) {
 	}
 }
 
-// An item whose Msg is a function stops the menu bar at once, in
-// NewMenuBar and in SetItems, with a text that names the message form and
-// the function form. The Settings item is such an item when its message is
-// a function. An item with no Msg is well formed.
 func TestNoItemTakesAFunction(t *testing.T) {
 	wantPanic := func(t *testing.T, what string, f func()) {
 		t.Helper()

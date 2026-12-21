@@ -22,35 +22,29 @@ import (
 	"github.com/vibrantgio/mvu/desktop"
 )
 
-// menuChildEnv routes this binary, re-executed, to the menu scenario. The
-// scenario needs app.Main on the main goroutine, as the close scenario does.
+// The scenario needs app.Main on the main goroutine, as the close scenario
+// does.
 const menuChildEnv = "VGIO_DESKTOP_MENU_CHILD"
 
-// What the menu child's exit statuses mean to the parent. A Go panic exits 2.
+// A Go panic exits 2.
 const (
-	menuChildRan      = 0 // the window drew again and the main thread returned
-	menuChildStuck    = 3 // the window did not draw again, or the main thread did not return
-	menuChildNoWindow = 4 // no window drew in time
+	menuChildRan      = 0
+	menuChildStuck    = 3
+	menuChildNoWindow = 4
 )
 
-// The scenario's durations. The first frame and the settle are the close
-// scenario's. A new frame takes far less than a second, so a window that
-// has not drawn again within five seconds hangs.
+// The first frame and the settle are the close scenario's. A new frame takes
+// far less than a second, so a window that has not drawn again within five
+// seconds hangs.
 const (
 	menuChildFirstFrame = closeChildFirstFrame
 	menuChildSettle     = closeChildSettle
 	menuChildAction     = 5 * time.Second
 )
 
-// drawAgain is the menu child's one message.
 type drawAgain struct{}
 
-// menuChild opens a window with a menu item whose message asks that window
-// to draw again. The application's update function takes the message, as a
-// library's handler takes its own: it changes a value outside the model and
-// asks the window to draw again. The child chooses the item on the main
-// thread, as a person chooses it. It reports through its exit status whether
-// the window drew the new value and the main thread returned.
+// The child chooses the item on the main thread, as a person chooses it.
 func menuChild() {
 	w := mvu.NewWindow(app.Title("desktop menu test"), app.Size(unit.Dp(360), unit.Dp(200)))
 	bar := desktop.NewMenuBar(w, desktop.MenuItem{Menu: "Test", Title: "Draw Again", Msg: drawAgain{}})
@@ -120,12 +114,10 @@ func menuChild() {
 	}
 }
 
-// A menu item whose action asks its window to draw again does not hang,
-// when a person chooses it on the main thread of a real window. Gio's
-// Window.Invalidate holds the window's lock while it runs the main
-// thread's event flush, and the flush takes the same lock. So an action
-// that runs on the main thread and calls Invalidate hangs the main thread.
-// The item posts a message, and the application's update function calls
+// Gio's Window.Invalidate holds the window's lock while it runs the main
+// thread's event flush, and the flush takes the same lock. So an action that
+// runs on the main thread and calls Invalidate hangs the main thread. The
+// item posts a message, and the application's update function calls
 // Invalidate on the loop's goroutine. Nothing replaces the redraw.
 func TestAnItemThatAsksItsWindowToDrawAgainDoesNotHang(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(),

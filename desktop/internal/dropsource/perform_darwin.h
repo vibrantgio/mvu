@@ -1,6 +1,5 @@
-// The C surface of the stand-in dragging source (perform_darwin.m). Every
-// function here is an AppKit call and runs on the main thread only. One drag
-// stands at a time: begin replaces whatever stood before it.
+// Every function here is an AppKit call and runs on the main thread only.
+// One drag stands at a time: begin replaces whatever stood before it.
 
 #ifndef VGIO_MVU_DESKTOP_DROPSOURCE_PERFORM_DARWIN_H
 #define VGIO_MVU_DESKTOP_DROPSOURCE_PERFORM_DARWIN_H
