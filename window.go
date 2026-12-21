@@ -184,11 +184,13 @@ func (w *Window) afterEvent() {
 }
 
 // FixSize asks that the window's content be width × height, and that the
-// user not resize the window. It never blocks. Layout may call it: the
-// goroutine of the window's [Window.Render] applies the newest request
-// after the current event, and the platform then gives the window a frame
-// at the new size. A request from another goroutine waits for the
-// window's next event.
+// user not resize the window. The window's layout calls it, on the
+// window's goroutine, with a size that follows the content. It never
+// blocks: the goroutine of [Window.Render] applies the newest request
+// after the frame, and the platform then gives the window a frame at the
+// new size. Each request makes Gio draw a frame again, so the layout
+// calls it only when the size changes. A request from another goroutine
+// waits for the window's next event.
 func (w *Window) FixSize(width, height unit.Dp) {
 	w.fixed.Store(&fixedSize{width: width, height: height})
 }

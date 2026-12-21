@@ -44,12 +44,16 @@ const (
 	oneWindowOne  = "mvu one window test: settings"
 )
 
-// TestMain runs the scenario in the child, and the tests otherwise.
+// TestMain runs a child's scenario in the child, and the tests otherwise.
 func TestMain(m *testing.M) {
-	if os.Getenv(oneWindowChildEnv) == "" {
+	switch {
+	case os.Getenv(oneWindowChildEnv) != "":
+		go oneWindowChild()
+	case os.Getenv(fixSizeChildEnv) != "":
+		go fixSizeChild()
+	default:
 		os.Exit(m.Run())
 	}
-	go oneWindowChild()
 	app.Main()
 }
 
