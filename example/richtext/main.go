@@ -35,14 +35,9 @@ func Content() layout.Widget {
 	blue := color.NRGBA{B: 170, A: 255}
 	red := color.NRGBA{R: 170, A: 255}
 
-	// The theme's Typography supplies the shaper and the typeface: the spans
-	// name Roboto by face and keep their own per-span sizes.
 	typ := tokens.DefaultTypography
 	roboto := font.Font{Typeface: font.Typeface(typ.Body.Typeface)}
 
-	// define the text that you want to present. This can be persisted
-	// across frames, recomputed every frame, or modified in any way between
-	// frames.
 	spans := []richtext.SpanStyle{
 		{
 			Content: "Hello ",
@@ -82,11 +77,9 @@ func Content() layout.Widget {
 
 	return func(gtx layout.Context) layout.Dimensions {
 
-		// change the spans to reflect interaction
 		swatch := []color.NRGBA{black, green, blue, red}
 		spans[4].Color = swatch[index%len(swatch)]
 
-		// process any interactions with the text since the last frame.
 		for {
 			span, event, ok := state.Update(gtx)
 			if !ok {

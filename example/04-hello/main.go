@@ -30,7 +30,6 @@ func Hello() {
 	os.Exit(0)
 }
 
-// textStyle converts one Typography role to a single-line textdraw style.
 func textStyle(ts tokens.TextStyle) textdraw.TextStyle {
 	f := font.Font{Typeface: font.Typeface(ts.Typeface)}
 	if ts.Weight != 0 {

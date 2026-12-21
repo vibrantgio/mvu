@@ -1,7 +1,5 @@
-// 00-reference is a minimal Gio v0.9 app that uses the canonical event loop
-// directly (no mvu, no rx). It serves as a known-good baseline for diagnosing
-// freezes in the mvu loop. If this app renders and 01-minimal does not, the
-// fault is in the mvu/rx machinery, not in Gio or the OS.
+// A baseline without mvu and rx: if this app renders and 01-minimal does
+// not, the fault is in the mvu/rx machinery, not in Gio or the OS.
 package main
 
 import (

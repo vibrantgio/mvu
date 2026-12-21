@@ -57,7 +57,6 @@ func TweenColors(colors rx.Observable[[]color.RGBA], fps int64, duration time.Du
 			A = float64(a) / 0xFFFF
 			return
 		}
-		// linearTosRGB transforms color value from linear to sRGB.
 		linearTosRGB := func(c float64) float64 {
 			// Formula from EXT_sRGB.
 			switch {
@@ -70,7 +69,6 @@ func TweenColors(colors rx.Observable[[]color.RGBA], fps int64, duration time.Du
 			}
 			return 1
 		}
-		// sRGBToLinear transforms color value from sRGB to linear.
 		sRGBToLinear := func(c float64) float64 {
 			// Formula from EXT_sRGB.
 			if c <= 0.04045 {
@@ -82,11 +80,6 @@ func TweenColors(colors rx.Observable[[]color.RGBA], fps int64, duration time.Du
 		r0, g0, b0, _ := rgbaf(pair[0].RGBA())
 		r1, g1, b1, _ := rgbaf(pair[1].RGBA())
 		return rx.Map(rx.Map(Duration(fps, duration), ease), func(t float64) color.RGBA {
-			// translucent color 1 over translucent color 0
-			// a = (1 - a1)*a0 + a1
-			// r = ((1 - a1)*a0*r0 + a1*r1) / a
-			// g = ((1 - a1)*a0*g0 + a1*g1) / a
-			// b = ((1 - a1)*a0*b0 + a1*b1) / a
 
 			// Blend between opaque colors
 			r := linearTosRGB(sRGBToLinear(r0)*(1.0-t) + sRGBToLinear(r1)*t)

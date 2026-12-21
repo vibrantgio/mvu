@@ -40,9 +40,6 @@ func Edit() {
 }
 
 func Input(ax, ay float32, initial string, textColor, selectColor, backColor color.Color) rx.Observable[layout.Widget] {
-	// The theme's Typography supplies both the shaper (Roboto, system fonts
-	// excluded) and the editor's type role. SystemFont is the role for a
-	// text field's text.
 	typ := tokens.DefaultTypography
 	shaper := typ.Shaper()
 	editFont := font.Font{Typeface: font.Typeface(typ.SystemFont.Typeface)}
