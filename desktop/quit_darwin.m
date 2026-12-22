@@ -14,7 +14,11 @@ extern int vgioQuitAsked(void);
 static BOOL vgio_quit_waiting = NO;
 
 // Measured on macOS 26: while AppKit waits for the reply, the main queue still
-// runs and Gio's windows still close, draw and send their events. The other
+// runs and Gio's windows still close, draw and send their events. But AppKit
+// waits inside the event that asked for the quit. At Cmd-Q, and at Quit from
+// the application menu, the key window's view is not freed before the handling
+// of that event returns. So Gio's destroy event does not come during the wait,
+// and a run must not need it. The other
 // answer, NSTerminateCancel, stops a log-out, and Apple's documentation gives
 // an application that asks to wait two minutes to reply at a log-out.
 static NSApplicationTerminateReply vgio_quit_should_terminate(id self, SEL _cmd,

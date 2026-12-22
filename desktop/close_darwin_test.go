@@ -102,9 +102,9 @@ func closeChild() {
 	}
 }
 
-// mvu's Render returns when and only when the window emits
-// app.DestroyEvent, so a Render that has returned without an error is that
-// event having arrived. AppKit closes the window either way.
+// Outside a quit mvu's Render returns only at app.DestroyEvent, so a Render
+// that has returned without an error is that event having arrived. AppKit
+// closes the window either way.
 func TestTheCloseEndsTheRun(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		closeChildFirstFrame+closeChildSettle+closeChildDestroy+15*time.Second)

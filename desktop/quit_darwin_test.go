@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,18 @@ const quitChildMinimized = "minimized"
 
 // Set for a main that does not end the process after the main window's run.
 const quitChildStaysEnv = "VGIO_DESKTOP_QUIT_CHILD_STAYS"
+
+// Set for a child that gets Cmd-Q instead of the quit Apple event.
+const quitChildKeyEnv = "VGIO_DESKTOP_QUIT_CHILD_KEY"
+
+// Set for a child that shows the window buttons, keeps its frame and reads its
+// view events, as an application with a native open panel does. The value is
+// the directory of the kept frame.
+const quitChildPartsEnv = "VGIO_DESKTOP_QUIT_CHILD_PARTS"
+
+// Set for a child whose main window closes before the quit while something
+// keeps its view, so that Gio's destroy event never comes.
+const quitChildHeldEnv = "VGIO_DESKTOP_QUIT_CHILD_HELD"
 
 const (
 	quitChildReady = "ready"
@@ -63,6 +76,22 @@ func quitChild() {
 		windows = append(windows, w)
 		streams = append(streams, w.Messages().EndWith(mvu.Message(quitWindowClosed{name})))
 	}
+	if dir := os.Getenv(quitChildPartsEnv); dir != "" {
+		os.Setenv("HOME", dir)
+		if err := mvu.RememberFrame(windows[0], "quit test"); err != nil {
+			fmt.Println("the frame is not kept:", err)
+		}
+		desktop.ShowWindowButtons(windows[0])
+	}
+	held := os.Getenv(quitChildHeldEnv) != ""
+	var view atomic.Uintptr
+	if held || os.Getenv(quitChildPartsEnv) != "" {
+		windows[0].ViewEvents().Subscribe(rx.GoroutineContext(), func(e app.ViewEvent, _ error, done bool) {
+			if ae, ok := e.(app.AppKitViewEvent); ok && !done {
+				view.Store(ae.View)
+			}
+		})
+	}
 	bar := desktop.NewMenuBar(windows[0], desktop.MenuItem{Menu: "Test", Title: "Item", Msg: drawAgain{}})
 	streams = append(streams, bar.Messages())
 
@@ -89,7 +118,16 @@ func quitChild() {
 				time.Sleep(closeChildSettle)
 			}
 		}
+		if held {
+			quitsource.HoldView(view.Load())
+			desktop.Close(windows[0])
+			time.Sleep(closeChildSettle)
+		}
 		fmt.Println(quitChildReady)
+		if os.Getenv(quitChildKeyEnv) != "" && !quitsource.PressQuit() {
+			fmt.Println("no window took Cmd-Q")
+			os.Exit(1)
+		}
 	}()
 	layer := rx.Map(models, func(int) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
@@ -116,6 +154,13 @@ func TestAQuitEndsAfterTheUpdateHandledEachClose(t *testing.T) {
 		{name: "two windows", windows: []string{"main", "second"}},
 		{name: "a minimized window", windows: []string{"main", quitChildMinimized}},
 		{name: "a main that stays", windows: []string{"main", "second"}, env: []string{quitChildStaysEnv + "=1"}},
+		{name: "the parts of an application", windows: []string{"main"}, env: []string{quitChildPartsEnv + "=" + t.TempDir()}},
+		{name: "a closed window whose view is kept", windows: []string{"main"}, env: []string{quitChildHeldEnv + "=1"}},
+		{name: "Cmd-Q", windows: []string{"main"}, env: []string{quitChildKeyEnv + "=1"}},
+		{name: "Cmd-Q with two windows", windows: []string{"main", "second"}, env: []string{quitChildKeyEnv + "=1"}},
+		{name: "Cmd-Q with a minimized window", windows: []string{"main", quitChildMinimized}, env: []string{quitChildKeyEnv + "=1"}},
+		{name: "Cmd-Q and a main that stays", windows: []string{"main", "second"}, env: []string{quitChildKeyEnv + "=1", quitChildStaysEnv + "=1"}},
+		{name: "Cmd-Q and the parts of an application", windows: []string{"main"}, env: []string{quitChildKeyEnv + "=1", quitChildPartsEnv + "=" + t.TempDir()}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(),
@@ -137,7 +182,8 @@ func TestAQuitEndsAfterTheUpdateHandledEachClose(t *testing.T) {
 			lines := bufio.NewReader(out)
 			first, _ := lines.ReadString('\n')
 			ready := strings.TrimSpace(first) == quitChildReady
-			sent := ready && quitsource.Quit(cmd.Process.Pid)
+			byKey := slices.Contains(c.env, quitChildKeyEnv+"=1")
+			sent := ready && (byKey || quitsource.Quit(cmd.Process.Pid))
 			asked := time.Now()
 			if ready && !sent {
 				cancel()
