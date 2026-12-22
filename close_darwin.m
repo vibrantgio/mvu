@@ -4,7 +4,8 @@
 // the window object survives its own close from about 200 ms after its first
 // frame, so its content view lives and the run stays in its event loop with
 // no window on screen. The close gives the window a content view of its own:
-// that drops the reference, and the run ends with the destroy event.
+// that drops the reference, and the run ends with the destroy event. At a quit
+// AppKit can hold the view too, and then the run ends when the view has left.
 
 #import <AppKit/AppKit.h>
 

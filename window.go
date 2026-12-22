@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"gioui.org/app"
+	"gioui.org/io/event"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -159,6 +160,42 @@ func (w *Window) recordView(e app.ViewEvent) {
 	}
 }
 
+// For a window whose view has left it. Gio sends its destroy event only when
+// the platform frees the view. A quit can start inside a platform event that
+// keeps the view, as Cmd-Q does, and that event ends only after the quit. So
+// at a quit the run ends without the destroy event, and the result is false.
+//
+// The events have one reader at a time, as Gio needs: the caller waits for the
+// goroutine, and after false it must not read again. The goroutine reads on
+// then, because Gio's main thread waits until each event is read. It stops at
+// the destroy event: a later Window.Event would open a new window.
+func (w *Window) eventOrQuit(closing <-chan struct{}) (event.Event, bool) {
+	next := make(chan event.Event, 1)
+	go func() { next <- w.window.Event() }()
+	select {
+	case e := <-next:
+		return e, true
+	case <-closing:
+	}
+	// The destroy event carries the error of the run, and the select above
+	// chooses at random when both are ready.
+	select {
+	case e := <-next:
+		return e, true
+	default:
+	}
+	go func() {
+		e := <-next
+		for {
+			if _, ok := e.(app.DestroyEvent); ok {
+				return
+			}
+			e = w.window.Event()
+		}
+	}()
+	return nil, false
+}
+
 // Runs on Render's goroutine after each event; after a frame event, once the
 // frame is given to Gio.
 func (w *Window) afterEvent() {
@@ -188,6 +225,10 @@ func (w *Window) FixSize(width, height unit.Dp) {
 // only passes the messages on to a goroutine of its own has handled them when
 // it has passed them on. Render does not wait for a subscriber on a serial
 // scheduler.
+//
+// At a quit Gio can destroy the window while the update handles the last
+// messages. A call of [Window.Option] for the closing window, or of Run on
+// [Window.Window], can then wait forever.
 func (w *Window) Messages() rx.Observable[Message] {
 	messages := rx.Map(rx.Recv(w.messageOps), func(msgOp MessageOp) Message { return msgOp.Message })
 	return func(observe rx.Observer[Message], scheduler rx.Scheduler, subscriber rx.Subscriber) {
@@ -246,7 +287,8 @@ func (w *Window) forwardViewEvent(e app.ViewEvent) {
 
 // Gio's frame protocol is synchronous: if the flush is delivered before Frame
 // is called, the next Frame deadlocks. So events are read and Frame is called
-// on one goroutine. Never call Gio from a goroutine of your own.
+// on one goroutine. Never call Gio from a goroutine of your own. The one
+// exception is eventOrQuit, which keeps one reader at a time.
 func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription {
 	blank := func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: gtx.Constraints.Max}
@@ -275,6 +317,28 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 	loop := rx.Observable[struct{}](func(observe rx.Observer[struct{}], scheduler rx.Scheduler, subscriber rx.Subscriber) {
 		ops := new(op.Ops)
 		var run *runs.Run
+		viewLeft := false
+		end := func(err error) {
+			w.recordView(nil)
+			w.stopFrameMemory()
+			if w.messageOps != nil {
+				close(w.messageOps)
+				w.messageOps = nil
+			}
+			// The layers stay subscribed until the last message is
+			// handled: the loop writes each model to them, and a layer
+			// that stops reading would block the loop.
+			w.awaitReaders()
+			if layersSub != nil {
+				layersSub.Unsubscribe()
+			}
+			if w.viewEvents != nil {
+				close(w.viewEvents)
+				w.viewEvents = nil
+			}
+			<-run.End()
+			observe(struct{}{}, err, true)
+		}
 		scheduler.ScheduleRecursive(func(again func()) {
 			if !subscriber.Subscribed() {
 				return
@@ -290,31 +354,23 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 					}
 				}()
 			}
-			e := w.window.Event()
+			var e event.Event
+			if viewLeft {
+				next, ok := w.eventOrQuit(run.Closing())
+				if !ok {
+					end(nil)
+					return
+				}
+				e = next
+			} else {
+				e = w.window.Event()
+			}
 			if kLogEvents {
 				log.Printf("event: %[1]T %[1]v\n", e)
 			}
 			switch e := e.(type) {
 			case app.DestroyEvent:
-				w.recordView(nil)
-				w.stopFrameMemory()
-				if w.messageOps != nil {
-					close(w.messageOps)
-					w.messageOps = nil
-				}
-				// The layers stay subscribed until the last message is
-				// handled: the loop writes each model to them, and a layer
-				// that stops reading would block the loop.
-				w.awaitReaders()
-				if layersSub != nil {
-					layersSub.Unsubscribe()
-				}
-				if w.viewEvents != nil {
-					close(w.viewEvents)
-					w.viewEvents = nil
-				}
-				<-run.End()
-				observe(struct{}{}, e.Err, true)
+				end(e.Err)
 				return
 			case app.FrameEvent:
 				w.notifyFirstFrame()
@@ -337,6 +393,7 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 				if w.endOnClose {
 					platformEndOnClose(e)
 				}
+				viewLeft = !e.Valid()
 				w.recordView(e)
 				w.forwardViewEvent(e)
 			}
