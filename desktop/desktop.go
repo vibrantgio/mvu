@@ -73,14 +73,17 @@ func LeadingInset() unit.Dp {
 }
 
 // An application that quits on a message of its own calls Close from its
-// update and lets main return when Render does. Close does not quit the
-// application: the platform's Quit, from the application menu, the Dock or a
-// log-out, arrives nowhere in this package. On macOS Gio's own close action
-// goes through performClose:, which AppKit documents as beeping instead of
-// closing when the window has no close button. Close does nothing while the
-// application has no window yet. A window treated with [FullSizeContent] and
-// [ShowWindowButtons] ends its run from its own close button too, from its
-// first frame onwards.
+// update and lets main return when Render does. The platform's Quit, from the
+// application menu, the Dock or a log-out, needs no call: on macOS it closes
+// every window of the application, and each window's run ends as it does
+// here. The process ends after the update has handled the messages that each
+// window's stream gave it. No Render ends before that, and the process can
+// end as soon as Render does, so work that must happen at a quit belongs in
+// the update. On macOS Gio's own close action goes through performClose:,
+// which AppKit documents as beeping instead of closing when the window has no
+// close button. Close does nothing while the application has no window yet. A
+// window treated with [FullSizeContent] and [ShowWindowButtons] ends its run
+// from its own close button too, from its first frame onwards.
 func Close(w *mvu.Window) {
 	closeWindow(w)
 }
