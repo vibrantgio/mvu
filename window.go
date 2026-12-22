@@ -14,6 +14,8 @@ import (
 	"gioui.org/unit"
 
 	"github.com/reactivego/rx"
+
+	"github.com/vibrantgio/mvu/internal/runs"
 )
 
 type Window struct {
@@ -38,6 +40,17 @@ type Window struct {
 
 	// Render's goroutine applies it, for the reason that raise gives.
 	fixed atomic.Pointer[fixedSize]
+
+	// view is a native handle that Gio does not retain for the window. Gio
+	// sends the event that ends it and waits until Render's goroutine has taken
+	// it, so the handle is valid while viewMu is held. The exception is a
+	// native window that Gio closes itself after a GPU error.
+	viewMu  sync.Mutex
+	view    app.ViewEvent
+	closing bool
+
+	readersMu sync.Mutex
+	readers   []<-chan struct{}
 }
 
 type fixedSize struct {
@@ -122,6 +135,30 @@ func (w *Window) Raise() {
 	go w.window.Invalidate()
 }
 
+// An Invalidate cannot carry the request: Gio drops an Invalidate while it
+// still handles an earlier one, and a minimized window can get no later event.
+func (w *Window) requestClose() {
+	w.viewMu.Lock()
+	defer w.viewMu.Unlock()
+	w.closing = true
+	if w.view != nil {
+		platformClose(w.view)
+	}
+}
+
+// A close that was requested before the native view existed happens here.
+func (w *Window) recordView(e app.ViewEvent) {
+	w.viewMu.Lock()
+	defer w.viewMu.Unlock()
+	w.view = nil
+	if e != nil && e.Valid() {
+		w.view = e
+		if w.closing {
+			platformClose(e)
+		}
+	}
+}
+
 // Runs on Render's goroutine after each event; after a frame event, once the
 // frame is given to Gio.
 func (w *Window) afterEvent() {
@@ -143,8 +180,41 @@ func (w *Window) FixSize(width, height unit.Dp) {
 	w.fixed.Store(&fixedSize{width: width, height: height})
 }
 
+// The stream completes when the window closes. [Window.Render] ends only after
+// each subscriber has handled the last message, and also what the subscriber
+// adds after the window's stream, for example with EndWith: an application
+// ends its process when Render ends. So a subscriber must not wait for
+// Render, and must not add a stream that never completes. A subscriber that
+// only passes the messages on to a goroutine of its own has handled them when
+// it has passed them on. Render does not wait for a subscriber on a serial
+// scheduler.
 func (w *Window) Messages() rx.Observable[Message] {
-	return rx.Map(rx.Recv(w.messageOps), func(msgOp MessageOp) Message { return msgOp.Message })
+	messages := rx.Map(rx.Recv(w.messageOps), func(msgOp MessageOp) Message { return msgOp.Message })
+	return func(observe rx.Observer[Message], scheduler rx.Scheduler, subscriber rx.Subscriber) {
+		// A serial scheduler runs nothing until its owner waits for it, and
+		// the owner can do that after Render, so Render does not wait for it.
+		if scheduler.IsConcurrent() {
+			read := make(chan struct{})
+			w.readersMu.Lock()
+			w.readers = append(w.readers, read)
+			w.readersMu.Unlock()
+			// The completion of this stream is too early: EndWith sends its
+			// values after it, on another goroutine. The subscriber ends when
+			// the whole stream that it reads has completed.
+			subscriber.OnUnsubscribe(func() { close(read) })
+		}
+		messages(observe, scheduler, subscriber)
+	}
+}
+
+func (w *Window) awaitReaders() {
+	w.readersMu.Lock()
+	readers := w.readers
+	w.readers = nil
+	w.readersMu.Unlock()
+	for _, read := range readers {
+		<-read
+	}
 }
 
 // Subscribe it once: two subscriptions compete for the same channel. The first
@@ -204,9 +274,21 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 
 	loop := rx.Observable[struct{}](func(observe rx.Observer[struct{}], scheduler rx.Scheduler, subscriber rx.Subscriber) {
 		ops := new(op.Ops)
+		var run *runs.Run
 		scheduler.ScheduleRecursive(func(again func()) {
 			if !subscriber.Subscribed() {
 				return
+			}
+			if run == nil {
+				run = runs.Open()
+				subscriber.OnUnsubscribe(func() { run.End() })
+				go func() {
+					select {
+					case <-run.Closing():
+						w.requestClose()
+					case <-subscriber.Context().Done():
+					}
+				}()
 			}
 			e := w.window.Event()
 			if kLogEvents {
@@ -214,18 +296,24 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 			}
 			switch e := e.(type) {
 			case app.DestroyEvent:
+				w.recordView(nil)
 				w.stopFrameMemory()
-				if layersSub != nil {
-					layersSub.Unsubscribe()
-				}
 				if w.messageOps != nil {
 					close(w.messageOps)
 					w.messageOps = nil
+				}
+				// The layers stay subscribed until the last message is
+				// handled: the loop writes each model to them, and a layer
+				// that stops reading would block the loop.
+				w.awaitReaders()
+				if layersSub != nil {
+					layersSub.Unsubscribe()
 				}
 				if w.viewEvents != nil {
 					close(w.viewEvents)
 					w.viewEvents = nil
 				}
+				<-run.End()
 				observe(struct{}{}, e.Err, true)
 				return
 			case app.FrameEvent:
@@ -249,6 +337,7 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 				if w.endOnClose {
 					platformEndOnClose(e)
 				}
+				w.recordView(e)
 				w.forwardViewEvent(e)
 			}
 			w.afterEvent()

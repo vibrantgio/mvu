@@ -16,6 +16,35 @@
 // Weak, so a window that is deallocated leaves the table by itself. Main thread only.
 static NSHashTable<NSWindow *> *vgio_window_ending = nil;
 
+// Main thread only. A turn later, because AppKit finishes a close with the
+// view hierarchy it started with.
+static void vgio_window_release_view(NSWindow *w) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if ([w contentView] == nil) {
+			return;
+		}
+		[w setContentView:[[NSView alloc] initWithFrame:NSZeroRect]];
+	});
+}
+
+void vgio_window_close(uintptr_t viewRef) {
+	// The block holds the view until it runs, so the view outlives the hop.
+	NSView *view = (__bridge NSView *)(void *)viewRef;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		NSWindow *w = [view window];
+		if (w == nil) {
+			return;
+		}
+		// AppKit releases a window at each close, so a window that is closed
+		// already must not close again. The windows of a hidden application
+		// are not visible either, and for both the view alone ends the run.
+		if ([w isVisible] || [w isMiniaturized]) {
+			[w close];
+		}
+		vgio_window_release_view(w);
+	});
+}
+
 void vgio_window_end_on_close(uintptr_t viewRef) {
 	// The block holds the view until it runs, so the view outlives the hop.
 	NSView *view = (__bridge NSView *)(void *)viewRef;
@@ -41,14 +70,7 @@ void vgio_window_end_on_close(uintptr_t viewRef) {
 			token = nil;
 			NSWindow *closing = (NSWindow *)[n object];
 			[vgio_window_ending removeObject:closing];
-			// A turn later: AppKit sends the notification before the close,
-			// and finishes the close with the view hierarchy it started with.
-			dispatch_async(dispatch_get_main_queue(), ^{
-				if ([closing contentView] == nil) {
-					return;
-				}
-				[closing setContentView:[[NSView alloc] initWithFrame:NSZeroRect]];
-			});
+			vgio_window_release_view(closing);
 		}];
 	});
 }

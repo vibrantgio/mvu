@@ -6,6 +6,10 @@
 // Any thread. It never blocks: the work runs on the main thread a turn later.
 void vgio_window_end_on_close(uintptr_t view);
 
+// Any thread. It never blocks: the work runs on the main thread a turn later.
+// The window's run ends with the destroy event.
+void vgio_window_close(uintptr_t view);
+
 // NULL when no window is on screen. The caller frees the result. Test only:
 // the work runs on the main thread, waited for from another thread.
 char *vgio_window_test_front(void);

@@ -22,6 +22,14 @@ func platformEndOnClose(e app.ViewEvent) {
 	C.vgio_window_end_on_close(C.uintptr_t(ae.View))
 }
 
+// Gio's own close action goes through performClose:, which beeps and closes
+// nothing when the window has no close button.
+func platformClose(e app.ViewEvent) {
+	if ae, ok := e.(app.AppKitViewEvent); ok {
+		C.vgio_window_close(C.uintptr_t(ae.View))
+	}
+}
+
 // Test only.
 func frontWindow() string {
 	t := C.vgio_window_test_front()
