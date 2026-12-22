@@ -60,6 +60,7 @@ func fixSizeChild() {
 		os.Exit(oneWindowChildNoWindow)
 	}
 
+	opened, _ := platformReadFrame(w)
 	for _, want := range []image.Point{{X: 320, Y: 260}, {X: 240, Y: 140}} {
 		wants <- want
 		if !await(oneWindowStep, func() bool {
@@ -67,6 +68,9 @@ func fixSizeChild() {
 		}) {
 			fail("the layout asked for %d × %d dp, and the window's content is %d × %d dp",
 				want.X, want.Y, width.Load(), height.Load())
+		}
+		if f, _ := platformReadFrame(w); f.X != opened.X || f.Y != opened.Y {
+			fail("the window moved from %+v to %+v when its size changed", opened, f)
 		}
 	}
 	fmt.Println("the window grew and shrank to the sizes that its layout asked for")

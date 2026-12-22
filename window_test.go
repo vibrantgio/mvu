@@ -221,8 +221,8 @@ func TestFixSizeAppliesTheNewestRequestOnce(t *testing.T) {
 	if s := w.fixed.Load(); s == nil || s.height != 120 {
 		t.Fatalf("the held request is %v, want the newest, 400 × 120", s)
 	}
-	w.afterEvent()
-	w.afterEvent()
+	w.afterEvent(false)
+	w.afterEvent(false)
 	if applied != 1 {
 		t.Fatalf("two events applied %d sizes, want 1", applied)
 	}

@@ -32,6 +32,9 @@ type Window struct {
 	// RememberFrame writes it once.
 	frame atomic.Pointer[frameMemory]
 
+	// RememberFrame sets it before the run starts.
+	held *heldWindow
+
 	// A [OneWindow] sets it before the run starts.
 	endOnClose bool
 
@@ -198,16 +201,18 @@ func (w *Window) eventOrQuit(closing <-chan struct{}) (event.Event, bool) {
 
 // Runs on Render's goroutine after each event; after a frame event, once the
 // frame is given to Gio.
-func (w *Window) afterEvent() {
+func (w *Window) afterEvent(drew bool) {
 	if memory := w.frame.Load(); memory != nil {
 		memory.takeReports()
 	}
 	if w.raise.Swap(false) {
 		w.window.Perform(system.ActionRaise)
 	}
-	if s := w.fixed.Swap(nil); s != nil {
+	s := w.fixed.Swap(nil)
+	if s != nil {
 		w.Option(app.Size(s.width, s.height), app.MinSize(s.width, s.height), app.MaxSize(s.width, s.height))
 	}
+	w.settleHeld(s != nil, drew)
 }
 
 // The window's layout calls it, on the window's goroutine, only when the size
@@ -368,6 +373,7 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 			if kLogEvents {
 				log.Printf("event: %[1]T %[1]v\n", e)
 			}
+			drew := false
 			switch e := e.(type) {
 			case app.DestroyEvent:
 				end(e.Err)
@@ -384,6 +390,7 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 				}
 				unregisterCollector(ops)
 				e.Frame(gtx.Ops)
+				drew = true
 				for _, msgOp := range frameMessages {
 					w.messageOps <- msgOp
 				}
@@ -395,9 +402,13 @@ func (w *Window) Render(layers ...rx.Observable[layout.Widget]) rx.Subscription 
 				}
 				viewLeft = !e.Valid()
 				w.recordView(e)
+				platformHoldFixedSize()
+				if w.held != nil && !w.held.shown && !viewLeft {
+					platformHideWindow(w)
+				}
 				w.forwardViewEvent(e)
 			}
-			w.afterEvent()
+			w.afterEvent(drew)
 			again()
 		})
 	})

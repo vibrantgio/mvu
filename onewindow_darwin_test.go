@@ -46,6 +46,8 @@ func TestMain(m *testing.M) {
 		go oneWindowChild()
 	case os.Getenv(fixSizeChildEnv) != "":
 		go fixSizeChild()
+	case os.Getenv(placeChildEnv) != "":
+		go placeChild()
 	default:
 		os.Exit(m.Run())
 	}

@@ -297,6 +297,12 @@ func Loop[Model any](messages rx.Observable[Message],
 - `Raise()` brings the window to the front of the application's windows. It never blocks.
 - `FixSize(width, height unit.Dp)` asks for a content of that size that the user does not resize. Layout may call it; the window's goroutine applies the newest request after the current event. It never blocks.
 
+### `RememberFrame`
+
+- `RememberFrame(w *Window, appName string, options ...FrameOptions) error` keeps the frame of the application's main window between launches, in `window.json` in the application's folder of the user's configuration directory. Call it once, before the window renders. The window opens at the kept size, and on macOS also at the kept place. A frame that lands on no screen is not used. The runtime writes a change after a short delay. It also writes at the window's close and at Quit.
+- `FrameOptions.Window` names a second window. Its file is `window-<name>.json`.
+- `FrameOptions.PlaceOnly` keeps the place of a window that asks for its size with `FixSize`. The size is never written and never read. On macOS the user sees the window only when it has its size and its place, so its frame does not change after it appears. A window that never calls `FixSize` never appears. The window opens at the kept place. Without a kept place, or when the title bar would be off every screen, it opens at the centre of the screen of the application's main window. The centre is the middle of the part that the menu bar and the Dock leave. With an empty `appName` and no `Path` the window opens at the centre each time and nothing is kept. On the other platforms `PlaceOnly` does nothing.
+
 ### `OneWindow`
 
 - `NewOneWindow(run func(*Window) error, options ...app.Option) *OneWindow` keeps at most one window of a kind open, as an application keeps one Settings window.

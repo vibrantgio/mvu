@@ -245,7 +245,7 @@ func TestRememberFrameRefusesWhatItCannotResolve(t *testing.T) {
 }
 
 func TestFramePathSitsUnderTheApplicationName(t *testing.T) {
-	got, err := framePath("vaultview")
+	got, err := framePath("vaultview", "")
 	if err != nil {
 		t.Fatalf("framePath: %v", err)
 	}
@@ -256,6 +256,90 @@ func TestFramePathSitsUnderTheApplicationName(t *testing.T) {
 	want := filepath.Join(dir, "vaultview", "window.json")
 	if got != want {
 		t.Fatalf("framePath = %q; want %q", got, want)
+	}
+	second, err := framePath("vaultview", "settings")
+	if want := filepath.Join(dir, "vaultview", "window-settings.json"); err != nil || second != want {
+		t.Fatalf("framePath of a second window = %q, %v; want %q", second, err, want)
+	}
+}
+
+func TestAPlaceIsReadWithoutASize(t *testing.T) {
+	for _, c := range []struct {
+		name, content string
+		want          Frame
+		ok            bool
+	}{
+		{"a place", `{"x":120,"y":-80}`, Frame{X: 120, Y: -80}, true},
+		{"a place with a size", `{"x":120,"y":80,"width":900,"height":700}`, Frame{X: 120, Y: 80}, true},
+		{"no place", `{"width":900,"height":700}`, Frame{}, false},
+		{"corrupt", `{not json`, Frame{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "window.json")
+			if err := os.WriteFile(path, []byte(c.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := loadPlace(path); got != c.want || ok != c.ok {
+				t.Fatalf("loadPlace = %+v, %v; want %+v, %v", got, ok, c.want, c.ok)
+			}
+		})
+	}
+}
+
+func TestAPlaceOnlyMemoryWritesAMoveAndNoSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "window.json")
+	memory := &frameMemory{path: path, delay: time.Hour, placeOnly: true}
+	memory.write = func(f Frame) error { return saveFrame(path, f) }
+	memory.record(Frame{X: 100, Y: 100, Width: 400, Height: 200})
+	memory.record(Frame{X: 100, Y: 100, Width: 400, Height: 300})
+	memory.stop()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("a window that only grew wrote a file (%v)", err)
+	}
+	memory.record(Frame{X: 240, Y: 100, Width: 400, Height: 300})
+	memory.stop()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "{\n  \"x\": 240,\n  \"y\": 100\n}"; string(data) != want {
+		t.Fatalf("the file holds %s, want %s", data, want)
+	}
+}
+
+func TestTitleBarOnScreen(t *testing.T) {
+	below := Frame{X: 0, Y: 25, Width: 1920, Height: 1000}
+	above := Frame{X: 0, Y: -1080, Width: 1920, Height: 1080}
+	const bar = 32
+	for _, c := range []struct {
+		name    string
+		x, y    unit.Dp
+		screens []Frame
+		want    bool
+	}{
+		{"wholly on", 100, 100, []Frame{below}, true},
+		{"hanging off the right edge", 1920 - 64, 100, []Frame{below}, true},
+		{"too little at the right edge", 1920 - 63, 100, []Frame{below}, false},
+		{"half the title bar at the bottom", 100, 1025 - bar/2, []Frame{below}, true},
+		{"below the bottom", 100, 1025 - bar/2 + 1, []Frame{below}, false},
+		{"the title bar on a screen that is gone", 100, -60, []Frame{below}, false},
+		{"the title bar on the screen above", 100, -60, []Frame{below, above}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := titleBarOnScreen(Frame{X: c.x, Y: c.y, Width: 400, Height: 300}, bar, c.screens); got != c.want {
+				t.Fatalf("titleBarOnScreen = %v; want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestCentredOn(t *testing.T) {
+	screen := Frame{X: 1000, Y: -200, Width: 1600, Height: 900}
+	if got, want := centredOn(Frame{Width: 400, Height: 300}, screen), (Frame{X: 1600, Y: 100, Width: 400, Height: 300}); got != want {
+		t.Fatalf("centredOn = %+v; want %+v", got, want)
+	}
+	if got := centredOn(Frame{Width: 400, Height: 1200}, screen); got.Y != screen.Y {
+		t.Fatalf("a window taller than the screen starts at %v; want the screen's top, %v", got.Y, screen.Y)
 	}
 }
 
